@@ -1,0 +1,16 @@
+[Unit]
+Description=Lumikey RGB lighting and macros for the HP OMEN Sequencer
+Documentation=https://github.com/spa-raj/lumikey
+After=graphical-session.target
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=%h/.local/share/lumikey
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m lumikey daemon
+Restart=on-failure
+RestartSec=3
+Nice=5
+
+[Install]
+WantedBy=default.target

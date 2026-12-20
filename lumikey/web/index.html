@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumikey</title>
+<style>
+:root{--bg:#0e0f13;--panel:#171920;--panel2:#1f222b;--line:#2b2f3a;--text:#e8e9ee;--dim:#9aa0ad;--accent:#e60012;--ok:#2ecc71;--warn:#f5a623}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Ubuntu,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+h1{font-size:18px;margin:0;letter-spacing:.5px}h1 b{color:var(--accent)}
+.pill{padding:3px 10px;border-radius:99px;font-size:12px;background:var(--panel2);color:var(--dim)}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--warn)}
+.spacer{flex:1}
+select,input,button,textarea{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+input[type=color]{padding:0;width:34px;height:30px;border-radius:6px;cursor:pointer}
+input[type=range]{padding:0;accent-color:var(--accent)}
+button{cursor:pointer}button:hover{border-color:#4a5060}
+button.primary{background:var(--accent);border-color:var(--accent)}
+button.small{padding:3px 8px;font-size:12px}
+button.on{border-color:var(--accent);color:#fff;background:#3a0a10}
+main{padding:18px 20px;max-width:1400px;margin:0 auto}
+#kbwrap{background:#08090c;border:1px solid var(--line);border-radius:12px;padding:18px;overflow-x:auto;position:relative}
+#kb{position:relative;margin:0 auto}
+.key{position:absolute;border-radius:5px;background:#1b1d24;border:1px solid #2c303b;display:flex;align-items:flex-end;justify-content:flex-start;padding:3px 4px;font-size:9px;color:#cfd3dc;cursor:pointer;user-select:none;transition:box-shadow .08s}
+.key span{text-shadow:0 0 3px #000,0 0 2px #000}
+.key.sel{outline:2px solid #fff;outline-offset:1px}
+#kbnote{position:absolute;right:16px;top:10px;font-size:12px;color:var(--dim)}
+.tabs{display:flex;gap:4px;margin:18px 0 0;border-bottom:1px solid var(--line)}
+.tabs button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;padding:9px 14px;color:var(--dim)}
+.tabs button.on{color:#fff;border-bottom-color:var(--accent);background:none}
+.tab{display:none;padding:16px 0}.tab.on{display:block}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.row label{color:var(--dim);min-width:92px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0}
+.card.active{border-color:#6a1520}
+.layerhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.layerhead input.name{width:160px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;color:var(--dim)}
+.chip.on{border-color:var(--accent);color:#fff;background:#3a0a10}
+.colors{display:flex;gap:6px;align-items:center}
+.muted{color:var(--dim);font-size:12px}
+.err{color:var(--warn)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+.actions .act{display:flex;gap:8px;align-items:center;margin:6px 0}
+.actions .act select{width:120px}
+.actions .act input.wide{flex:1;min-width:160px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+code{background:var(--panel2);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>LUMI</b>KEY</h1>
+  <span id="dev" class="pill">…</span>
+  <span class="spacer"></span>
+  <label class="muted">Profile</label>
+  <select id="profile"></select>
+  <button class="small" id="pnew" title="New profile">New</button>
+  <button class="small" id="pdup" title="Duplicate profile">Duplicate</button>
+  <button class="small" id="pren">Rename</button>
+  <button class="small" id="pdel">Delete</button>
+  <button class="small" id="pexp">Export</button>
+  <button class="small" id="pimp">Import</button>
+  <input type="file" id="impfile" accept=".json" hidden>
+  <label class="muted">Brightness</label>
+  <input type="range" id="bright" min="0" max="100" step="5" style="width:120px">
+  <span id="brightv" class="muted" style="width:36px"></span>
+</header>
+<main>
+  <div id="kbwrap"><div id="kbnote"></div><div id="kb"></div></div>
+
+  <div class="tabs">
+    <button data-tab="lighting" class="on">Lighting</button>
+    <button data-tab="macros">Macros</button>
+    <button data-tab="settings">Settings</button>
+  </div>
+
+  <section class="tab on" id="tab-lighting">
+    <div class="row">
+      <label>Mode</label>
+      <button id="m-layers" class="on">Layers (custom, per zone)</button>
+      <button id="m-hardware">Built-in effects (onboard)</button>
+    </div>
+    <div id="hwpanel" class="card" hidden>
+      <div class="muted" style="margin-bottom:8px">Runs on the keyboard itself, using no CPU. Reactive effects (ghosting, ripple, line streak) respond to typing on their own.</div>
+      <div class="row"><label>Effect</label><select id="hw-effect"></select></div>
+      <div class="row"><label>Theme</label><select id="hw-theme"></select></div>
+      <div class="row" id="hw-colors-row"><label>Colours</label><div class="colors" id="hw-colors"></div>
+        <button class="small" id="hw-addc">+</button><button class="small" id="hw-remc">−</button></div>
+      <div class="row"><label>Speed</label><select id="hw-speed"></select></div>
+      <div class="row" id="hw-dir-row"><label>Direction</label><select id="hw-direction"></select></div>
+      <div class="row" id="hw-size-row"><label>Ripple size</label><select id="hw-size"></select></div>
+    </div>
+    <div id="layerpanel">
+      <div class="row">
+        <button class="primary" id="addlayer">Add layer</button>
+        <span class="muted">Layers stack bottom to top, like OMEN Light Studio. Click a layer, then click keys on the keyboard to choose where it applies.</span>
+      </div>
+      <div id="layers"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-macros">
+    <div class="muted">Macros run when you press P1–P5 (or the OMEN key). They belong to the current profile. First teach Lumikey your P keys under Settings.</div>
+    <div class="grid2" id="macros"></div>
+  </section>
+
+  <section class="tab" id="tab-settings">
+    <div class="card">
+      <b>P keys and OMEN key</b>
+      <div class="muted">Press <i>Learn</i>, then press the key. This records which key code your keyboard sends.</div>
+      <div id="pkeys"></div>
+      <div class="row"><label></label><span class="muted">Or from a terminal: <code>lumikey learn</code></span></div>
+    </div>
+    <div class="card">
+      <div class="row"><label>OMEN key</label><label style="min-width:0"><input type="checkbox" id="omenopen"> opens this control panel (unless it has a macro)</label></div>
+      <div class="row"><label>Frame rate</label><input type="number" id="fps" min="5" max="60" style="width:80px"> <span class="muted">frames per second for animated layers</span></div>
+    </div>
+    <div class="card"><b>Status</b><pre id="status" class="muted" style="white-space:pre-wrap"></pre></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const TOKEN = "__LUMIKEY_TOKEN__";
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "on") for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
+    else if (k === "class") e.className = v;
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+};
+async function api(method, path, body) {
+  const r = await fetch(path, {method, headers: {"X-Lumikey-Token": TOKEN, "Content-Type": "application/json"},
+                               body: body === undefined ? undefined : JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
+const clone = o => JSON.parse(JSON.stringify(o));
+
+let S = null;          // server state
+let P = null;          // profile being edited (the active one)
+let activeLayer = -1;  // index of layer selected for key picking / painting
+let brush = "#e60012";
+let saveTimer = null;
+
+const LABELS = {esc:"Esc",grave:"`",minus:"-",equal:"=",backspace:"Bksp",tab:"Tab",leftbrace:"[",rightbrace:"]",backslash:"\\",
+  capslock:"Caps",semicolon:";",apostrophe:"'",enter:"Enter",lshift:"Shift",rshift:"Shift",comma:",",dot:".",slash:"/",
+  lctrl:"Ctrl",rctrl:"Ctrl",lmeta:"Win",lalt:"Alt",ralt:"Alt",fn:"Fn",menu:"Menu",space:"",print:"PrtSc",scrolllock:"ScrLk",
+  pause:"Pause",insert:"Ins",home:"OMEN",pageup:"PgUp",delete:"Del",end:"End",pagedown:"PgDn",up:"↑",down:"↓",left:"←",right:"→",
+  numlock:"Num",kpslash:"/",kpasterisk:"*",kpminus:"-",kpplus:"+",kpenter:"Ent",kpdot:".",media_prev:"⏮",media_play:"⏯",
+  media_stop:"⏹",media_next:"⏭"};
+const WIDTH = {backspace:2,tab:1.5,backslash:1.5,capslock:1.75,enter:2.25,lshift:2.25,rshift:2.75,space:6.25,
+  lctrl:1.25,lmeta:1.25,lalt:1.25,ralt:1.25,fn:1.25,menu:1.25,rctrl:1.25,kp0:2};
+const HEIGHT = {kpplus:2,kpenter:2};
+const U = 44;
+const keyEls = {};
+
+function buildKeyboard() {
+  const kb = $("#kb"); kb.innerHTML = "";
+  let maxx = 0, maxy = 0;
+  for (const [k, [x, y]] of Object.entries(S.keys)) {
+    const w = WIDTH[k] || 1, h = HEIGHT[k] || 1;
+    const left = (x + 1.85 - w / 2) * U, top = (y - h / 2 + 0.5) * U;
+    const label = LABELS[k] ?? (k.startsWith("kp") ? k.slice(2) : k.toUpperCase());
+    const e = el("div", {class: "key", title: k, on: {mousedown: ev => keyClick(k, ev), mouseenter: ev => { if (ev.buttons === 1) keyClick(k, ev, true); }}}, el("span", {}, label));
+    Object.assign(e.style, {left: left + "px", top: top + "px", width: (w * U - 4) + "px", height: (h * U - 4) + "px"});
+    kb.append(e); keyEls[k] = e;
+    maxx = Math.max(maxx, left + w * U); maxy = Math.max(maxy, top + h * U);
+  }
+  kb.style.width = maxx + "px"; kb.style.height = maxy + "px";
+}
+
+function expand(sel) {
+  const out = new Set();
+  for (const item of sel || ["all"]) for (const k of (S.groups[item] || [item])) if (S.keys[k]) out.add(k);
+  return out;
+}
+
+function keyClick(k, ev, drag) {
+  ev.preventDefault();
+  if (P.mode !== "layers" || activeLayer < 0 || !P.layers[activeLayer]) { toast("Select a layer first"); return; }
+  const L = P.layers[activeLayer];
+  if (L.effect === "perkey") {
+    L.params = L.params || {}; L.params.colors = L.params.colors || {};
+    if (ev.shiftKey || ev.button === 2) delete L.params.colors[k]; else L.params.colors[k] = brush;
+    if (!expand(L.keys).has(k)) L.keys = [...expand(L.keys), k];
+  } else {
+    const cur = expand(L.keys);
+    if (drag) { if (!cur.has(k)) cur.add(k); } else if (cur.has(k)) cur.delete(k); else cur.add(k);
+    L.keys = [...cur];
+  }
+  renderLayers(); highlight(); save();
+}
+
+function highlight() {
+  const sel = (P.mode === "layers" && P.layers[activeLayer]) ? expand(P.layers[activeLayer].keys) : new Set();
+  for (const [k, e] of Object.entries(keyEls)) e.classList.toggle("sel", sel.has(k));
+}
+
+async function pollFrame() {
+  try {
+    const f = await api("GET", "/api/frame");
+    const note = $("#kbnote");
+    if (f.mode === "hardware") {
+      note.textContent = "Built-in effect running on the keyboard";
+      for (const e of Object.values(keyEls)) { e.style.background = "#1b1d24"; e.style.boxShadow = "none"; }
+    } else {
+      note.textContent = "";
+      for (const [k, e] of Object.entries(keyEls)) {
+        const c = f.frame[k];
+        if (c && c !== "#000000") { e.style.background = c + "55"; e.style.boxShadow = `inset 0 0 0 1px ${c}, 0 0 10px ${c}88`; }
+        else { e.style.background = "#1b1d24"; e.style.boxShadow = "none"; }
+      }
+    }
+  } catch (e) {}
+  setTimeout(pollFrame, document.hidden ? 1000 : 90);
+}
+
+// ---------------- state & header ----------------
+async function refresh(keepEdits) {
+  S = await api("GET", "/api/state");
+  if (!keepEdits) { P = clone(S.config.profiles[S.config.active]); P.layers = P.layers || []; P.macros = P.macros || {}; P.hardware = P.hardware || {effect: "wave", theme: "galaxy", speed: "medium", direction: "right"}; }
+  const d = S.device;
+  const dev = $("#dev");
+  dev.textContent = d.connected ? "Keyboard connected" : "Keyboard not connected";
+  dev.className = "pill " + (d.connected ? "ok" : "bad");
+  dev.title = d.connected ? d.path : (d.error || "");
+  const sel = $("#profile"); sel.innerHTML = "";
+  for (const name of Object.keys(S.config.profiles)) sel.append(el("option", {value: name, selected: name === S.config.active}, name));
+  $("#bright").value = S.config.brightness; $("#brightv").textContent = S.config.brightness + "%";
+  $("#fps").value = S.config.fps; $("#omenopen").checked = !!S.config.omen_key_opens_app;
+  renderStatus();
+}
+
+function renderAll() { renderMode(); renderHardware(); renderLayers(); renderMacros(); renderPkeys(); highlight(); }
+
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try { await api("PUT", "/api/profiles/" + encodeURIComponent(S.config.active), P); }
+    catch (e) { toast("Not saved: " + e.message); }
+  }, 250);
+}
+
+$("#profile").onchange = async e => { await api("POST", "/api/active", {name: e.target.value}); activeLayer = -1; await refresh(); renderAll(); };
+$("#bright").oninput = e => { $("#brightv").textContent = e.target.value + "%"; clearTimeout(e.target._h); e.target._h = setTimeout(() => api("POST", "/api/brightness", {value: +e.target.value}), 120); };
+async function newProfile(prof) {
+  const name = prompt("Profile name:"); if (!name) return;
+  if (S.config.profiles[name]) return toast("That name is taken");
+  await api("PUT", "/api/profiles/" + encodeURIComponent(name), prof);
+  await api("POST", "/api/active", {name}); activeLayer = -1; await refresh(); renderAll();
+}
+$("#pnew").onclick = () => newProfile({mode: "layers", layers: [{name: "Base", effect: "static", keys: ["all"], params: {color: "#e60012"}}], macros: {}});
+$("#pdup").onclick = () => newProfile(clone(P));
+$("#pren").onclick = async () => { const to = prompt("New name:", S.config.active); if (!to || to === S.config.active) return;
+  try { await api("POST", "/api/profiles/" + encodeURIComponent(S.config.active) + "/rename", {to}); await refresh(); } catch (e) { toast(e.message); } };
+$("#pdel").onclick = async () => { if (!confirm(`Delete profile "${S.config.active}"?`)) return;
+  try { await api("DELETE", "/api/profiles/" + encodeURIComponent(S.config.active)); activeLayer = -1; await refresh(); renderAll(); } catch (e) { toast(e.message); } };
+$("#pexp").onclick = () => { const a = el("a", {href: URL.createObjectURL(new Blob([JSON.stringify(P, null, 2)], {type: "application/json"})), download: S.config.active + ".json"}); a.click(); };
+$("#pimp").onclick = () => $("#impfile").click();
+$("#impfile").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+  try { const prof = JSON.parse(await f.text()); const name = f.name.replace(/\.json$/i, "");
+    await api("PUT", "/api/profiles/" + encodeURIComponent(name), prof); await api("POST", "/api/active", {name}); await refresh(); renderAll(); toast("Imported " + name); }
+  catch (err) { toast("Import failed: " + err.message); } e.target.value = ""; };
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
+});
+
+// ---------------- mode ----------------
+function renderMode() {
+  $("#m-layers").classList.toggle("on", P.mode !== "hardware");
+  $("#m-hardware").classList.toggle("on", P.mode === "hardware");
+  $("#hwpanel").hidden = P.mode !== "hardware";
+  $("#layerpanel").hidden = P.mode === "hardware";
+}
+$("#m-layers").onclick = () => { P.mode = "layers"; renderMode(); highlight(); save(); };
+$("#m-hardware").onclick = () => { P.mode = "hardware"; renderMode(); highlight(); save(); };
+
+// ---------------- hardware effects ----------------
+const fill = (sel, opts, cur) => { sel.innerHTML = ""; for (const o of opts) sel.append(el("option", {value: o, selected: o === cur}, o.replace(/_/g, " "))); };
+function renderHardware() {
+  const H = S.hardware, hw = P.hardware;
+  fill($("#hw-effect"), H.effects, hw.effect || "wave");
+  const themes = H.themes.filter(t => t !== "galaxy" || H.galaxy_effects.includes(hw.effect));
+  if (!themes.includes(hw.theme)) hw.theme = "ocean";
+  fill($("#hw-theme"), themes, hw.theme || "ocean");
+  fill($("#hw-speed"), H.speeds, hw.speed || "medium");
+  fill($("#hw-direction"), H.directions, hw.direction || "right");
+  fill($("#hw-size"), H.sizes, hw.size || "medium");
+  $("#hw-dir-row").hidden = hw.effect !== "wave";
+  $("#hw-size-row").hidden = hw.effect !== "ripple";
+  $("#hw-colors-row").hidden = hw.theme !== "custom";
+  if (hw.theme === "custom" && !(hw.colors && hw.colors.length >= 2)) hw.colors = ["#e60012", "#5000ff"];
+  const box = $("#hw-colors"); box.innerHTML = "";
+  (hw.colors || []).forEach((c, i) => box.append(el("input", {type: "color", value: c, on: {input: e => { hw.colors[i] = e.target.value; save(); }}})));
+}
+for (const id of ["effect", "theme", "speed", "direction", "size"])
+  $("#hw-" + id).onchange = e => { P.hardware[id] = e.target.value; renderHardware(); save(); };
+$("#hw-addc").onclick = () => { const c = P.hardware.colors; if (c.length < 4) { c.push("#ffffff"); renderHardware(); save(); } };
+$("#hw-remc").onclick = () => { const c = P.hardware.colors; if (c.length > 2) { c.pop(); renderHardware(); save(); } };
+
+// ---------------- layers ----------------
+$("#addlayer").onclick = () => { P.layers.push({name: "Layer " + (P.layers.length + 1), effect: "static", keys: ["all"], params: {color: "#ffffff"}, enabled: true});
+  activeLayer = P.layers.length - 1; renderLayers(); highlight(); save(); };
+
+function paramInput(L, name, spec) {
+  const [type, def, extra] = spec;
+  const p = L.params = L.params || {};
+  const cur = p[name] ?? def;
+  const set = v => { if (v === "" || v == null) delete p[name]; else p[name] = v; save(); };
+  if (type === "color") {
+    const wrap = el("span", {class: "colors"});
+    const inp = el("input", {type: "color", value: cur || "#000000", on: {input: e => set(e.target.value)}});
+    wrap.append(inp);
+    if (def === "") wrap.append(el("button", {class: "small", title: "transparent", on: {click: () => { set(""); renderLayers(); }}}, cur ? "clear" : "none"));
+    return wrap;
+  }
+  if (type === "colors") {
+    const wrap = el("span", {class: "colors"});
+    const list = Array.isArray(cur) ? cur : [];
+    list.forEach((c, i) => wrap.append(el("input", {type: "color", value: c, on: {input: e => { list[i] = e.target.value; set(list); }}})));
+    wrap.append(el("button", {class: "small", on: {click: () => { list.push("#ffffff"); p[name] = list; delete p.theme; save(); renderLayers(); }}}, "+"));
+    if (list.length) wrap.append(el("button", {class: "small", on: {click: () => { list.pop(); set(list.length ? list : ""); renderLayers(); }}}, "−"));
+    return wrap;
+  }
+  if (type === "theme") {
+    const s = el("select", {on: {change: e => { set(e.target.value); if (e.target.value) delete p.colors; renderLayers(); }}});
+    s.append(el("option", {value: ""}, "use colours"));
+    for (const t of Object.keys(S.themes)) s.append(el("option", {value: t, selected: t === cur}, t));
+    return s;
+  }
+  if (type === "speed" || type === "choice") {
+    const opts = type === "speed" ? ["slow", "medium", "fast"] : extra;
+    const s = el("select", {on: {change: e => set(e.target.value)}});
+    for (const o of opts) s.append(el("option", {value: o, selected: o === cur}, o));
+    return s;
+  }
+  if (type === "number") {
+    const [lo, hi, step] = extra;
+    const v = el("span", {class: "muted"}, cur);
+    return el("span", {class: "colors"}, el("input", {type: "range", min: lo, max: hi, step, value: cur, on: {input: e => { v.textContent = e.target.value; set(+e.target.value); }}}), v);
+  }
+  if (type === "keymap") {
+    return el("span", {class: "colors"}, el("span", {class: "muted"}, "Brush"),
+      el("input", {type: "color", value: brush, on: {input: e => brush = e.target.value}}),
+      el("span", {class: "muted"}, "Click keys to paint, Shift+click to clear."),
+      el("button", {class: "small", on: {click: () => { p.colors = {}; save(); }}}, "Clear all"));
+  }
+  return el("span", {}, "");
+}
+
+function renderLayers() {
+  const box = $("#layers"); box.innerHTML = "";
+  P.layers.forEach((L, i) => {
+    const fx = S.effects[L.effect];
+    const groups = el("div", {class: "chips"});
+    const sel = new Set(L.keys || []);
+    for (const g of Object.keys(S.groups)) groups.append(el("span", {class: "chip" + (sel.has(g) ? " on" : ""), on: {click: ev => {
+      ev.stopPropagation();
+      const s = new Set(L.keys || []);
+      if (g === "all") L.keys = s.has("all") ? [] : ["all"]; else { s.delete("all"); s.has(g) ? s.delete(g) : s.add(g); L.keys = [...s]; }
+      activeLayer = i; renderLayers(); highlight(); save(); }}}, g));
+    const custom = [...sel].filter(k => !S.groups[k]).length;
+    if (custom) groups.append(el("span", {class: "chip on"}, `+${custom} keys`));
+    const params = el("div", {});
+    for (const [name, spec] of Object.entries(fx.params)) params.append(el("div", {class: "row"}, el("label", {}, name), paramInput(L, name, spec)));
+    const effSel = el("select", {on: {change: e => { L.effect = e.target.value; L.params = {}; renderLayers(); save(); }}});
+    for (const k of Object.keys(S.effects)) effSel.append(el("option", {value: k, selected: k === L.effect}, k.replace(/_/g, " ")));
+    const notes = [];
+    if (fx.needs.includes("screen")) notes.push("First use asks you to pick a screen to share. " + (S.sources.screen_error ? "Last error: " + S.sources.screen_error : ""));
+    if (fx.needs.includes("audio") && S.sources.audio_error) notes.push(S.sources.audio_error);
+    if (fx.reactive && !S.input.nodes.length) notes.push("No keyboard input found for reactive effects.");
+    const card = el("div", {class: "card" + (i === activeLayer ? " active" : ""), on: {click: () => { if (activeLayer !== i) { activeLayer = i; renderLayers(); highlight(); } }}},
+      el("div", {class: "layerhead"},
+        el("input", {type: "checkbox", checked: L.enabled !== false, title: "enabled", on: {change: e => { L.enabled = e.target.checked; save(); }}}),
+        el("input", {class: "name", value: L.name || "", on: {input: e => { L.name = e.target.value; save(); }}}),
+        effSel,
+        el("span", {class: "muted"}, fx.doc),
+        el("span", {class: "spacer"}),
+        el("button", {class: "small", title: "move down (drawn earlier)", on: {click: ev => { ev.stopPropagation(); if (i > 0) { [P.layers[i - 1], P.layers[i]] = [P.layers[i], P.layers[i - 1]]; activeLayer = i - 1; renderLayers(); save(); } }}}, "▼"),
+        el("button", {class: "small", title: "move up (drawn on top)", on: {click: ev => { ev.stopPropagation(); if (i < P.layers.length - 1) { [P.layers[i + 1], P.layers[i]] = [P.layers[i], P.layers[i + 1]]; activeLayer = i + 1; renderLayers(); save(); } }}}, "▲"),
+        el("button", {class: "small", on: {click: ev => { ev.stopPropagation(); P.layers.splice(i, 1); activeLayer = -1; renderLayers(); highlight(); save(); }}}, "Delete")),
+      el("div", {class: "row"}, el("label", {}, "Keys"), groups,
+        el("button", {class: "small", on: {click: ev => { ev.stopPropagation(); api("POST", "/api/identify", {keys: [...expand(L.keys)], seconds: 1.5}); }}}, "Flash")),
+      params,
+      notes.length ? el("div", {class: "muted err"}, notes.join(" ")) : null);
+    box.append(card);
+  });
+  if (!P.layers.length) box.append(el("div", {class: "muted"}, "No layers yet. Add one."));
+}
+
+// ---------------- macros ----------------
+const ACTIONS = {combo: "key combo", text: "type text", key: "single key", delay: "wait (ms)", command: "run command", profile: "switch profile", brightness: "brightness"};
+function actionRow(list, i, rerender) {
+  const a = list[i];
+  const t = el("select", {on: {change: e => { list[i] = {type: e.target.value}; rerender(); save(); }}});
+  for (const [k, v] of Object.entries(ACTIONS)) t.append(el("option", {value: k, selected: k === a.type}, v));
+  const field = (key, ph, cls = "wide") => el("input", {class: cls, placeholder: ph, value: a[key] ?? "", on: {input: e => { a[key] = key === "ms" ? +e.target.value : e.target.value; save(); }}});
+  let f;
+  if (a.type === "combo") f = field("keys", "ctrl+shift+t");
+  else if (a.type === "text") f = field("text", "text to type (US layout)");
+  else if (a.type === "key") { f = el("span", {class: "colors"}, field("key", "a / enter / f13", ""),
+      (() => { const s = el("select", {on: {change: e => { a.state = e.target.value; save(); }}}); for (const o of ["tap", "press", "release"]) s.append(el("option", {value: o, selected: (a.state || "tap") === o}, o)); return s; })()); }
+  else if (a.type === "delay") f = field("ms", "100", "");
+  else if (a.type === "command") f = field("cmd", "e.g. gnome-terminal");
+  else if (a.type === "profile") { f = el("select", {on: {change: e => { a.name = e.target.value; save(); }}}); for (const n of Object.keys(S.config.profiles)) f.append(el("option", {value: n, selected: a.name === n}, n)); if (!a.name) a.name = Object.keys(S.config.profiles)[0]; }
+  else if (a.type === "brightness") f = field("value", "50, +10 or -10", "");
+  return el("div", {class: "act"}, t, f,
+    el("button", {class: "small", on: {click: () => { list.splice(i, 1); rerender(); save(); }}}, "✕"));
+}
+function renderMacros() {
+  const box = $("#macros"); box.innerHTML = "";
+  for (const pk of ["p1", "p2", "p3", "p4", "p5", "omen"]) {
+    const card = el("div", {class: "card"});
+    const draw = () => {
+      card.innerHTML = "";
+      const m = P.macros[pk];
+      card.append(el("div", {class: "layerhead"}, el("b", {}, pk === "omen" ? "OMEN key" : pk.toUpperCase()), el("span", {class: "spacer"}),
+        m ? el("button", {class: "small", on: {click: () => { delete P.macros[pk]; draw(); save(); }}}, "Remove") :
+            el("button", {class: "small primary", on: {click: () => { P.macros[pk] = {mode: "once", actions: []}; draw(); save(); }}}, "Add macro")));
+      if (!m) { card.append(el("div", {class: "muted"}, pk === "omen" ? "No macro: the OMEN key opens this panel (see Settings)." : "No macro")); return; }
+      const mode = el("select", {on: {change: e => { m.mode = e.target.value; save(); }}});
+      for (const [k, v] of Object.entries({once: "play once", while_held: "repeat while held", toggle: "toggle repeat"})) mode.append(el("option", {value: k, selected: (m.mode || "once") === k}, v));
+      card.append(el("div", {class: "row"}, el("label", {}, "When pressed"), mode));
+      const acts = el("div", {class: "actions"});
+      m.actions.forEach((_, i) => acts.append(actionRow(m.actions, i, draw)));
+      card.append(acts);
+      const rec = el("button", {class: "small", on: {click: async () => {
+        if (rec.dataset.on) { const r = await api("POST", "/api/capture/stop"); m.actions.push(...r.events); delete rec.dataset.on; draw(); save(); toast(`Recorded ${r.events.filter(e => e.type === "key").length} key events`); }
+        else { await api("POST", "/api/capture/start", {mode: "record"}); rec.dataset.on = 1; rec.textContent = "■ Stop recording"; rec.classList.add("on"); toast("Recording: type on the keyboard"); } }}}, "● Record");
+      card.append(el("div", {class: "row"},
+        el("button", {class: "small", on: {click: () => { m.actions.push({type: "combo", keys: ""}); draw(); save(); }}}, "+ Action"),
+        rec,
+        el("button", {class: "small", on: {click: async () => { try { await api("POST", "/api/macro/test", m); toast("Played"); } catch (e) { toast(e.message); } }}}, "▶ Test")));
+    };
+    draw(); box.append(card);
+  }
+}
+
+// ---------------- settings ----------------
+function renderPkeys() {
+  const box = $("#pkeys"); box.innerHTML = "";
+  const codes = S.config.pkey_codes || {};
+  for (const pk of ["p1", "p2", "p3", "p4", "p5", "omen"]) {
+    const c = codes[pk];
+    const info = c ? `code ${c.code ?? c}${c.node_name ? " on " + c.node_name : ""}` : "not learned";
+    const b = el("button", {class: "small", on: {click: async () => {
+      await api("POST", "/api/capture/start", {mode: "learn"}); b.textContent = "Press it now…"; b.classList.add("on");
+      const t0 = Date.now();
+      const tick = async () => {
+        const st = await api("GET", "/api/state"); const ev = st.capture.events;
+        if (ev.length) { await api("POST", "/api/capture/stop"); const all = {...(st.config.pkey_codes || {}), [pk]: {code: ev[0].code, node_name: ev[0].node_name}};
+          await api("POST", "/api/settings", {pkey_codes: all}); await refresh(true); renderPkeys(); toast(pk + " learned"); }
+        else if (Date.now() - t0 > 10000) { await api("POST", "/api/capture/stop"); renderPkeys(); toast("Timed out"); }
+        else setTimeout(tick, 150);
+      };
+      tick(); }}}, "Learn");
+    box.append(el("div", {class: "row"}, el("label", {}, pk === "omen" ? "OMEN" : pk.toUpperCase()), b, el("span", {class: "muted"}, info)));
+  }
+}
+$("#omenopen").onchange = e => api("POST", "/api/settings", {omen_key_opens_app: e.target.checked});
+$("#fps").onchange = e => api("POST", "/api/settings", {fps: Math.max(5, Math.min(60, +e.target.value || 30))});
+function renderStatus() {
+  const lines = [`Lumikey ${S.version}`, `Keyboard: ${S.device.connected ? S.device.path : "not connected — " + (S.device.error || "")}`,
+    `Input: ${S.input.nodes.map(n => n.name + " (" + n.path + ")").join(", ") || "none"}`];
+  for (const [n, e] of Object.entries(S.input.errors)) lines.push(`Input ${n}: ${e}`);
+  for (const [k, v] of Object.entries(S.sources)) if (v) lines.push(`${k}: ${v}`);
+  $("#status").textContent = lines.join("\n");
+}
+
+document.addEventListener("contextmenu", e => { if (e.target.closest(".key")) e.preventDefault(); });
+setInterval(async () => { if (document.hidden) return; try { await refresh(true); } catch (e) { $("#dev").textContent = "Service stopped"; $("#dev").className = "pill bad"; } }, 3000);
+(async () => { await refresh(); buildKeyboard(); renderAll(); pollFrame(); })().catch(e => { document.body.prepend(el("p", {class: "err", style: "padding:20px"}, "Can't reach the Lumikey service: " + e.message)); });
+</script>
+</body>
+</html>

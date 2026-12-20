@@ -1,0 +1,426 @@
+"""lumikeyd: the background service.
+
+Runs the lighting engine, reads key presses for reactive effects and macros,
+and serves the control panel + JSON API on http://127.0.0.1:<port>/.
+
+The API is local-only and protected two ways: the Host header must be
+127.0.0.1/localhost (blocks DNS rebinding) and every /api call must carry the
+X-Lumikey-Token header (a custom header, so other web pages can't send it).
+The token is written to ~/.config/lumikey/token (mode 600) for the CLI and is
+embedded in the control panel page that this server hands out.
+"""
+
+import collections
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlparse
+
+from . import __version__
+from . import color as C
+from . import effects as E
+from . import layout
+from .audio import AudioSource
+from .config import CONFIG_DIR, GROUPS, Config
+from .devices import sequencer as SEQ
+from .engine import Engine
+from .inputdev import KeyReader
+from .macros import MacroPlayer
+from .screen import ScreenSource
+
+DEFAULT_PORT = 47271
+TOKEN_FILE = os.path.join(CONFIG_DIR, "token")
+PORT_FILE = os.path.join(CONFIG_DIR, "port")
+WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
+PKEYS = ("p1", "p2", "p3", "p4", "p5", "omen")
+
+
+def log(msg):
+    print(f"[lumikey] {msg}", flush=True)
+
+
+class App:
+    def __init__(self, port=DEFAULT_PORT):
+        self.port = port
+        self.log = log
+        self.cfg = Config()
+        self.audio = AudioSource()
+        self.screen = ScreenSource(os.path.join(CONFIG_DIR, "screencast-token"))
+        self.engine = Engine(self.cfg, self.audio, self.screen, log=log)
+        self.macros = MacroPlayer(self)
+        self.token = secrets.token_urlsafe(24)
+        self.capture = None            # list while learning/recording
+        self.capture_mode = None
+        self._capture_t = 0.0
+        self.recent = collections.deque(maxlen=40)
+        self.reader = KeyReader(self._input_nodes, self._on_key, grab_fn=self._grab_nodes)
+
+    # ---- input ---------------------------------------------------------------
+    def _input_nodes(self):
+        return [n for n, _ in SEQ.hidraw.input_nodes(SEQ.VENDOR, SEQ.PRODUCT)]
+
+    def _grab_nodes(self):
+        # Only grab a node if it carries nothing but the P keys (set in settings).
+        return set(self.cfg.data.get("grab_nodes") or [])
+
+    def _pkey_for(self, code, node):
+        for name, spec in (self.cfg.data.get("pkey_codes") or {}).items():
+            if isinstance(spec, dict):
+                if spec.get("code") == code and (not spec.get("node_name") or spec.get("node_name") == _node_name(node)):
+                    return name
+            elif spec == code:
+                return name
+        return None
+
+    def _on_key(self, code, value, node):
+        now = time.monotonic()
+        pkey = self._pkey_for(code, node)
+        name = pkey or layout.EVDEV_TO_NAME.get(code)
+        if self.capture is not None:
+            if self.capture_mode == "learn" and value == 1:
+                self.capture.append({"code": code, "name": name, "node": node, "node_name": _node_name(node)})
+            elif self.capture_mode == "record" and value in (0, 1) and not pkey:
+                gap = int((now - self._capture_t) * 1000)
+                self._capture_t = now
+                key = _uinput_name(code)
+                if key:
+                    if gap > 15 and self.capture:
+                        self.capture.append({"type": "delay", "ms": gap})
+                    self.capture.append({"type": "key", "key": key, "state": "press" if value else "release"})
+        if value == 1 and name:
+            led = "home" if name == "omen" else name
+            self.engine.key_event(led)
+        if pkey:
+            if pkey == "omen" and value == 1 and self.cfg.data.get("omen_key_opens_app", True) \
+                    and "omen" not in self.cfg.active_profile.get("macros", {}):
+                self.open_ui()
+                return
+            macro = self.cfg.active_profile.get("macros", {}).get(pkey)
+            if macro and value in (0, 1):
+                self.macros.trigger(pkey, macro, value == 1)
+
+    def open_ui(self):
+        url = f"http://127.0.0.1:{self.port}/"
+        opener = shutil.which("xdg-open") or shutil.which("gio")
+        if opener:
+            args = [opener, url] if opener.endswith("xdg-open") else [opener, "open", url]
+            subprocess.Popen(args, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # ---- state changes (all persist) ----------------------------------------
+    def set_active(self, name):
+        with self.cfg.lock:
+            if name not in self.cfg.data["profiles"]:
+                raise KeyError(f"no profile named {name!r}")
+            self.cfg.data["active"] = name
+            self.cfg.save()
+        self.engine.load()
+
+    def set_brightness(self, value):
+        with self.cfg.lock:
+            self.cfg.data["brightness"] = max(0, min(100, int(value)))
+            self.cfg.save()
+        self.engine.dirty.set()
+
+    def put_profile(self, name, prof):
+        validate_profile(prof)
+        with self.cfg.lock:
+            self.cfg.data["profiles"][name] = prof
+            self.cfg.save()
+            active = self.cfg.data["active"] == name
+        if active:
+            self.engine.load()
+
+    def delete_profile(self, name):
+        with self.cfg.lock:
+            profs = self.cfg.data["profiles"]
+            if name not in profs:
+                raise KeyError(name)
+            if len(profs) == 1:
+                raise ValueError("can't delete the last profile")
+            del profs[name]
+            if self.cfg.data["active"] == name:
+                self.cfg.data["active"] = next(iter(profs))
+            self.cfg.save()
+        self.engine.load()
+
+    def rename_profile(self, name, to):
+        to = to.strip()
+        if not to:
+            raise ValueError("empty name")
+        with self.cfg.lock:
+            profs = self.cfg.data["profiles"]
+            if to in profs:
+                raise ValueError(f"{to!r} already exists")
+            self.cfg.data["profiles"] = {(to if k == name else k): v for k, v in profs.items()}
+            if self.cfg.data["active"] == name:
+                self.cfg.data["active"] = to
+            self.cfg.save()
+
+    def update_settings(self, s):
+        allowed = {"fps", "omen_key_opens_app", "pkey_codes", "grab_nodes"}
+        with self.cfg.lock:
+            for k, v in s.items():
+                if k not in allowed:
+                    raise ValueError(f"unknown setting {k!r}")
+                self.cfg.data[k] = v
+            self.cfg.save()
+        self.engine.dirty.set()
+
+    def state(self):
+        d = self.cfg.snapshot()
+        dev = self.engine.dev
+        return {
+            "version": __version__,
+            "config": d,
+            "device": {"connected": bool(dev), "name": getattr(dev, "name", None),
+                       "path": getattr(dev, "path", None), "error": self.engine.dev_error},
+            "input": {"nodes": [{"path": p, "name": _node_name(p)} for p in self._input_nodes()],
+                      "errors": self.reader.errors},
+            "sources": {"audio_error": self.audio.error, "screen_error": self.screen.error,
+                        "macro_error": self.macros.error},
+            "effects": {k: v.describe() for k, v in E.REGISTRY.items()},
+            "themes": {k: [C.to_hex(c) for c in v] for k, v in E.THEMES.items()},
+            "hardware": {"effects": list(SEQ.EFFECTS), "themes": list(SEQ.THEMES),
+                         "galaxy_effects": sorted(SEQ.GALAXY_EFFECTS), "speeds": list(SEQ.SPEEDS),
+                         "directions": list(SEQ.WAVE_DIRECTIONS), "sizes": list(SEQ.RIPPLE_SIZES)},
+            "keys": {k: layout.GEOMETRY[k] for k in SEQ.KEYS},
+            "groups": GROUPS,
+            "capture": {"mode": self.capture_mode, "events": list(self.capture or [])},
+        }
+
+    # ---- capture (learn P keys / record macros) -------------------------------
+    def capture_start(self, mode):
+        if mode not in ("learn", "record"):
+            raise ValueError("mode must be learn or record")
+        self.capture_mode = mode
+        self._capture_t = time.monotonic()
+        self.capture = []
+
+    def capture_stop(self):
+        events = list(self.capture or [])
+        self.capture = None
+        self.capture_mode = None
+        return events
+
+    # ---- lifecycle -----------------------------------------------------------
+    def run(self):
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(self.token)
+        with open(PORT_FILE, "w") as f:
+            f.write(str(self.port))
+        self.engine.start()
+        self.reader.start()
+        server = ThreadingHTTPServer(("127.0.0.1", self.port), make_handler(self))
+        server.daemon_threads = True
+        log(f"control panel: http://127.0.0.1:{self.port}/")
+
+        def shutdown(*_):
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+        signal.signal(signal.SIGTERM, shutdown)
+        signal.signal(signal.SIGINT, shutdown)
+        try:
+            server.serve_forever(poll_interval=0.5)
+        finally:
+            self.reader.stop()
+            self.audio.stop()
+            self.screen.stop()
+            self.macros.close()
+            self.engine.stop()
+
+
+def _node_name(path):
+    try:
+        with open(f"/sys/class/input/{os.path.basename(path)}/device/name") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+_CODE_TO_UINPUT = None
+
+
+def _uinput_name(code):
+    global _CODE_TO_UINPUT
+    if _CODE_TO_UINPUT is None:
+        from .uinput import KEYS
+        _CODE_TO_UINPUT = {}
+        for k, v in KEYS.items():
+            _CODE_TO_UINPUT.setdefault(v, k)
+    return _CODE_TO_UINPUT.get(code)
+
+
+def validate_profile(p):
+    if not isinstance(p, dict):
+        raise ValueError("profile must be an object")
+    mode = p.get("mode", "layers")
+    if mode not in ("layers", "hardware"):
+        raise ValueError("mode must be 'layers' or 'hardware'")
+    if mode == "hardware":
+        hw = p.get("hardware") or {}
+        SEQ.effect_packets(hw.get("effect", "wave"), theme=hw.get("theme", "ocean"),
+                           colors=hw.get("colors") or [], speed=hw.get("speed", "medium"),
+                           direction=hw.get("direction", "right"), size=hw.get("size", "medium"))
+    for layer in p.get("layers", []):
+        if layer.get("effect") not in E.REGISTRY:
+            raise ValueError(f"unknown effect {layer.get('effect')!r}")
+        E.create(layer["effect"], [], layer.get("params") or {})
+    for k, m in (p.get("macros") or {}).items():
+        if k not in PKEYS:
+            raise ValueError(f"macros can be set on {', '.join(PKEYS)}")
+        if m.get("mode", "once") not in ("once", "while_held", "toggle"):
+            raise ValueError("macro mode must be once, while_held or toggle")
+        for a in m.get("actions", []):
+            if a.get("type") not in ("combo", "text", "key", "delay", "command", "profile", "brightness"):
+                raise ValueError(f"unknown macro action {a.get('type')!r}")
+
+
+def make_handler(app):
+    allowed_hosts = {f"127.0.0.1:{app.port}", f"localhost:{app.port}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "lumikey/" + __version__
+
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body, ctype="application/json"):
+            if not isinstance(body, (bytes, bytearray)):
+                body = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _guard(self, api):
+            if self.headers.get("Host") not in allowed_hosts:
+                self._send(403, {"error": "bad host"})
+                return False
+            if api and not secrets.compare_digest(self.headers.get("X-Lumikey-Token", ""), app.token):
+                self._send(401, {"error": "missing or wrong token"})
+                return False
+            return True
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 2_000_000:
+                raise ValueError("request too large")
+            return json.loads(self.rfile.read(n) or b"{}")
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if not path.startswith("/api/"):
+                if not self._guard(False):
+                    return
+                if path in ("/", "/index.html"):
+                    with open(os.path.join(WEB_DIR, "index.html"), "rb") as f:
+                        html = f.read().replace(b"__LUMIKEY_TOKEN__", app.token.encode())
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(html)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Security-Policy",
+                                     "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                     "script-src 'self' 'unsafe-inline'; img-src 'self' data:")
+                    self.send_header("X-Frame-Options", "DENY")
+                    self.end_headers()
+                    self.wfile.write(html)
+                    return
+                return self._send(404, {"error": "not found"})
+            if not self._guard(True):
+                return
+            try:
+                if path == "/api/state":
+                    return self._send(200, app.state())
+                if path == "/api/frame":
+                    frame = app.engine.frame
+                    return self._send(200, {"mode": app.engine.mode,
+                                            "frame": {k: C.to_hex(c) for k, c in frame.items()}})
+                m = re.fullmatch(r"/api/profiles/(.+)", path)
+                if m:
+                    name = unquote(m.group(1))
+                    return self._send(200, {"name": name, "profile": app.cfg.data["profiles"][name]})
+                self._send(404, {"error": "not found"})
+            except KeyError as e:
+                self._send(404, {"error": f"not found: {e}"})
+
+        def do_POST(self):
+            self._write("POST")
+
+        def do_PUT(self):
+            self._write("PUT")
+
+        def do_DELETE(self):
+            self._write("DELETE")
+
+        def _write(self, method):
+            if not self._guard(True):
+                return
+            path = urlparse(self.path).path
+            try:
+                body = self._body() if method != "DELETE" else {}
+                m = re.fullmatch(r"/api/profiles/([^/]+)(/rename)?", path)
+                if m:
+                    name = unquote(m.group(1))
+                    if method == "PUT":
+                        app.put_profile(name, body)
+                    elif method == "DELETE":
+                        app.delete_profile(name)
+                    elif m.group(2):
+                        app.rename_profile(name, body.get("to", ""))
+                    return self._send(200, {"ok": True})
+                if path == "/api/active":
+                    app.set_active(body["name"])
+                elif path == "/api/brightness":
+                    app.set_brightness(body["value"])
+                elif path == "/api/settings":
+                    app.update_settings(body)
+                elif path == "/api/capture/start":
+                    app.capture_start(body.get("mode", "learn"))
+                elif path == "/api/capture/stop":
+                    return self._send(200, {"events": app.capture_stop()})
+                elif path == "/api/macro/test":
+                    validate_profile({"macros": {"p1": body}})
+                    threading.Thread(target=lambda: [app.macros.run_action(a) for a in body.get("actions", [])],
+                                     daemon=True).start()
+                elif path == "/api/identify":
+                    keys = body.get("keys") or []
+                    slots = [int(s) for s in body.get("slots") or []]
+                    app.engine.identify(keys + slots, float(body.get("seconds", 2)))
+                elif path == "/api/open":
+                    app.open_ui()
+                else:
+                    return self._send(404, {"error": "not found"})
+                self._send(200, {"ok": True})
+            except (KeyError, ValueError, TypeError) as e:
+                self._send(400, {"error": str(e)})
+            except OSError as e:
+                self._send(500, {"error": str(e)})
+
+    return Handler
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog="lumikeyd", description="Lumikey lighting service")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("LUMIKEY_PORT", DEFAULT_PORT)))
+    a = ap.parse_args(argv)
+    App(a.port).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

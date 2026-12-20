@@ -1,0 +1,114 @@
+"""Run the service against a fake keyboard and check the API and its guards."""
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+TMP = tempfile.mkdtemp()
+os.environ["XDG_CONFIG_HOME"] = TMP
+
+from lumikey import daemon, devices  # noqa: E402
+
+
+class FakeKeyboard:
+    name = "fake"
+    path = "/dev/null"
+
+    def __init__(self):
+        self.frames, self.effects = [], []
+
+    def set_colors(self, c):
+        self.frames.append(dict(c))
+
+    stream_frame = set_colors
+
+    def set_effect(self, effect, **kw):
+        self.effects.append((effect, kw))
+
+    def close(self):
+        pass
+
+
+class Api(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.kb = FakeKeyboard()
+        cls.p1 = mock.patch.object(devices, "open_first", return_value=cls.kb)
+        cls.p2 = mock.patch.object(devices, "any_present", return_value=True)
+        cls.p1.start(); cls.p2.start()
+        cls.app = daemon.App(port=0)
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), None)
+        cls.app.port = cls.srv.server_address[1]
+        cls.srv.RequestHandlerClass = daemon.make_handler(cls.app)
+        cls.app.engine.start()
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.app.engine.stop()
+        cls.p1.stop(); cls.p2.stop()
+
+    def req(self, method, path, body=None, token=True, host=None):
+        r = urllib.request.Request(f"http://127.0.0.1:{self.app.port}{path}", method=method,
+                                   data=None if body is None else json.dumps(body).encode())
+        if token:
+            r.add_header("X-Lumikey-Token", self.app.token)
+        if host:
+            r.add_header("Host", host)
+        try:
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def test_guards(self):
+        self.assertEqual(self.req("GET", "/api/state", token=False)[0], 401)
+        self.assertEqual(self.req("GET", "/api/state", host="evil.example:80")[0], 403)
+        self.assertEqual(self.req("GET", "/", host="evil.example")[0], 403)
+        code, html = self.req("GET", "/", token=False)
+        self.assertEqual(code, 200)
+        self.assertIn(self.app.token.encode(), html)
+
+    def test_profile_flow(self):
+        prof = {"mode": "layers", "layers": [{"name": "x", "effect": "static", "keys": ["wasd"],
+                                              "params": {"color": "#00ff00"}}], "macros": {}}
+        self.assertEqual(self.req("PUT", "/api/profiles/Test", prof)[0], 200)
+        self.assertEqual(self.req("POST", "/api/active", {"name": "Test"})[0], 200)
+        time.sleep(0.3)
+        frame = json.loads(self.req("GET", "/api/frame")[1])["frame"]
+        self.assertEqual(frame, {k: "#00ff00" for k in "wasd"})
+        self.assertEqual(self.kb.frames[-1]["w"], (0, 255, 0))
+        self.assertEqual(self.req("POST", "/api/brightness", {"value": 50})[0], 200)
+        time.sleep(0.3)
+        self.assertEqual(self.kb.frames[-1]["w"], (0, 127, 0))
+        hw = {"mode": "hardware", "hardware": {"effect": "ripple", "theme": "jungle", "size": "big"}}
+        self.assertEqual(self.req("PUT", "/api/profiles/Test", hw)[0], 200)
+        time.sleep(0.3)
+        self.assertEqual(self.kb.effects[-1][0], "ripple")
+        saved = json.load(open(os.path.join(TMP, "lumikey", "config.json")))
+        self.assertEqual(saved["profiles"]["Test"]["hardware"]["size"], "big")
+
+    def test_rejects_bad_profiles(self):
+        self.assertEqual(self.req("PUT", "/api/profiles/Bad", {"mode": "disco"})[0], 400)
+        self.assertEqual(self.req("PUT", "/api/profiles/Bad", {"layers": [{"effect": "nope"}]})[0], 400)
+        self.assertEqual(self.req("PUT", "/api/profiles/Bad", {"macros": {"q": {"actions": []}}})[0], 400)
+
+    def test_pkey_triggers_macro(self):
+        self.app.cfg.data["pkey_codes"] = {"p1": {"code": 191, "node_name": None}}
+        self.app.cfg.data["profiles"][self.app.cfg.data["active"]]["macros"] = {
+            "p1": {"actions": [{"type": "combo", "keys": "ctrl+c"}]}}
+        with mock.patch.object(self.app.macros, "run_action") as run:
+            self.app._on_key(191, 1, "/dev/input/event99")
+            time.sleep(0.2)
+            run.assert_called_once_with({"type": "combo", "keys": "ctrl+c"})
+
+
+if __name__ == "__main__":
+    unittest.main()

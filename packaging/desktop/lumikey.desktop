@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lumikey
+GenericName=Keyboard lighting
+Comment=RGB lighting, effects and macros for the HP OMEN Sequencer
+Exec=sh -c '"$HOME/.local/bin/lumikey" ui || notify-send Lumikey "The Lumikey service is not running"'
+Icon=input-keyboard
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=RGB;keyboard;lighting;OMEN;HP;macro;

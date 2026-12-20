@@ -1,0 +1,12 @@
+# Lumikey: give the logged-in desktop user access to the HP OMEN Sequencer
+# (USB 03f0:1f41). "uaccess" grants access only to the user at the seat,
+# which needs a rules file numbered below 73.
+
+# Lighting interface (hidraw)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03f0", ATTRS{idProduct}=="1f41", TAG+="uaccess"
+
+# Key events, for reactive effects and the P1-P5 macro keys
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="03f0", ATTRS{idProduct}=="1f41", TAG+="uaccess"
+
+# Virtual keyboard used to play macros
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
