@@ -6,7 +6,7 @@ Thanks for helping. Lumikey is small, has no dependencies beyond Python and the 
 
 - **Report a bug** with the [bug report form](https://github.com/spa-raj/lumikey/issues/new?template=bug_report.yml). Include the output of `lumikey status`.
 - **Fix a key mapping.** If a key lights the wrong LED, use the [key mapping form](https://github.com/spa-raj/lumikey/issues/new?template=key_mapping.yml) or send a pull request (see [Key mappings](#key-mappings)).
-- **Decode more of the protocol.** The keyboard's brightness command and its onboard memory are still unknown. USB captures from OMEN Gaming Hub on Windows help a lot. See [issue #1](https://github.com/spa-raj/lumikey/issues/1) and [Protocol research](#protocol-research).
+- **Decode more of the protocol.** The keyboard's brightness command and its onboard memory are still unknown. USB captures from OMEN Gaming Hub on Windows help a lot (see [Protocol research](#protocol-research)).
 - **Write code**: new layer effects, other keyboard layouts (ISO, other regions), translations, packaging for other distributions.
 - **Improve the docs.**
 
@@ -100,7 +100,7 @@ The best source is a USB capture of OMEN Gaming Hub talking to the keyboard on W
 3. Change **one** setting in Gaming Hub, for example brightness from 100% to 50%. Note the time.
 4. Save the capture as `.pcapng` and attach it to an issue, saying exactly what you changed and when.
 
-Packets go to interface 2, endpoint `0x04`, 64 bytes each. [docs/PROTOCOL.md](docs/PROTOCOL.md) lists what's known. The full step-by-step capture plan is in [issue #1](https://github.com/spa-raj/lumikey/issues/1).
+Packets go to interface 2, endpoint `0x04`, 64 bytes each. [docs/PROTOCOL.md](docs/PROTOCOL.md) lists what's known.
 
 On Linux, `tools/listen_macro_keys.py` prints which macro key is pressed, and `tools/listen_vendor.py` shows other reports on the lighting interface. Neither logs ordinary typing.
 
