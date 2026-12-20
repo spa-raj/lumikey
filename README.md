@@ -5,7 +5,7 @@ RGB lighting, effects and macros for the **HP OMEN Sequencer** keyboard on Linux
 - All 9 **built-in keyboard effects** (wave, ripple, ghosting, starlight, raindrop, line streak, breathing, colour cycle) with the Galaxy / Volcano / Jungle / Ocean / custom themes, 3 speeds, wave directions and ripple sizes
 - **Per-key colours** and **layered effects per zone**, like Light Studio: stack a wave on the letters, a breathing glow on WASD and ripples on top
 - **Interactive effects** that react to typing, **screen sync** (ambient) and a **music visualizer**
-- **Macros on P1–P5** (and the OMEN key): key combos, typed text, delays, commands and profile switching. You can record them and pick once, repeat-while-held or toggle.
+- **Macros on P1–P5** (and the OMEN key): key combos, typed text, delays, opening an app, running a command in your shell or in a terminal window, and profile switching. You can record them and pick once, repeat-while-held or toggle.
 - **Profiles** with import/export, global **brightness**
 - Comes back on its own after **sleep, reboot or unplugging** the keyboard
 - A native **GTK 4 / libadwaita app** with a live, glowing preview of your keyboard, a `lumikey` **CLI**, and a per-user **systemd service**

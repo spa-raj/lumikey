@@ -10,7 +10,7 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 -m lumikey daemon
 Restart=on-failure
 RestartSec=3
-Nice=5
+KillMode=mixed
 
 [Install]
 WantedBy=default.target

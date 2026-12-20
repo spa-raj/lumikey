@@ -32,9 +32,12 @@ GROUPS = {
 
 
 def expand(selection):
-    """Turn ['letters', 'esc', ...] into a list of key names (order kept, no dups)."""
+    """Turn ['letters', 'esc', ...] into a list of key names (order kept, no dups).
+
+    None (no "keys" in a layer) means the whole keyboard; [] means no keys yet.
+    """
     out, seen = [], set()
-    for item in selection or ["all"]:
+    for item in (["all"] if selection is None else selection):
         for k in GROUPS.get(item, [item]):
             if k in SEQ_KEYS and k not in seen:
                 seen.add(k)

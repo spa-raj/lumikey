@@ -30,6 +30,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.2" date="2026-12-20">
+      <description><p>Macros can open apps and run commands in your shell or a terminal window. New layers start with no keys selected.</p></description>
+    </release>
     <release version="0.2.1" date="2026-12-20">
       <description><p>Accessibility and design fixes: keyboard navigation on the key preview, better contrast, clearer wording.</p></description>
     </release>

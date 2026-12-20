@@ -43,7 +43,8 @@ EFFECT_HELP = {
 }
 TRIGGERS = ["p1", "p2", "p3", "p4", "p5", "omen"]
 ACTION_NAMES = {"combo": "Key combination", "text": "Type text", "key": "Single key", "delay": "Wait",
-                "command": "Run command", "profile": "Switch profile", "brightness": "Set brightness"}
+                "app": "Open app", "command": "Run command", "profile": "Switch profile",
+                "brightness": "Set brightness"}
 MACRO_MODES = {"once": "Play once", "while_held": "Repeat while held", "toggle": "Toggle repeat"}
 
 # Preview of the keyboard's onboard animations, drawn with the software effects.
@@ -681,19 +682,21 @@ class Window(Adw.ApplicationWindow):
 
     def _add_layer(self, kind):
         defaults = {"static": {"color": "#e60012"}, "perkey": {"colors": {}}}
-        self.P["layers"].append({"name": EFFECT_NAMES[kind], "effect": kind,
-                                 "keys": ["all"] if kind != "perkey" else ["all"],
+        self.P["layers"].append({"name": EFFECT_NAMES[kind], "effect": kind, "keys": [],
                                  "params": defaults.get(kind, {}), "enabled": True})
         self.active_layer = len(self.P["layers"]) - 1
         self.save()
         self.rebuild_all()
+        self.stage.grab_focus()
+        self.toast("Click keys on the keyboard, or pick a group, to choose where this layer shows"
+                   if kind != "perkey" else "Click keys on the keyboard to paint them")
 
     def _layer_summary(self, L):
-        keys = L.get("keys") or ["all"]
+        keys = ["all"] if L.get("keys") is None else L["keys"]
         groups = [GROUP_NAMES.get(k, k) for k in keys if k in GROUPS]
         extra = len([k for k in keys if k not in GROUPS])
         parts = groups + ([f"{extra} keys"] if extra else [])
-        return f"{EFFECT_NAMES.get(L['effect'], L['effect'])} · {', '.join(parts) or 'no keys'}"
+        return f"{EFFECT_NAMES.get(L['effect'], L['effect'])} · {', '.join(parts) or 'no keys yet'}"
 
     def _layer_row(self, i):
         L = self.P["layers"][i]
@@ -783,6 +786,8 @@ class Window(Adw.ApplicationWindow):
             self.stage.set_selected([] if whole else keys)
             if L["effect"] == "perkey":
                 hint = "Click or drag to paint. Shift+click or right-click to erase."
+            elif not keys:
+                hint = f"Click keys to add them to “{L.get('name') or 'this layer'}”"
             elif whole:
                 hint = f"“{L.get('name') or 'This layer'}” covers the whole keyboard. Click a key to remove it."
             else:
@@ -1043,7 +1048,9 @@ class Window(Adw.ApplicationWindow):
         first = acts[0]
         desc = {"combo": first.get("keys"), "text": f"types “{first.get('text', '')[:24]}”",
                 "key": first.get("key"), "delay": f"waits {first.get('ms')} ms",
-                "command": first.get("cmd"), "profile": f"switches to {first.get('name')}",
+                "command": ("runs in terminal: " if first.get("terminal") else "runs ") + (first.get("cmd") or "…"),
+                "app": f"opens {self._app_name(first.get('app'))}",
+                "profile": f"switches to {first.get('name')}",
                 "brightness": f"brightness {first.get('value')}"}.get(first.get("type"), "")
         more = f" + {len(acts) - 1} more" if len(acts) > 1 else ""
         return f"{desc}{more}"
@@ -1111,9 +1118,20 @@ class Window(Adw.ApplicationWindow):
     def _new_action(self, kind):
         return {"combo": {"type": "combo", "keys": "ctrl+c"}, "text": {"type": "text", "text": ""},
                 "key": {"type": "key", "key": "enter", "state": "tap"}, "delay": {"type": "delay", "ms": 100},
-                "command": {"type": "command", "cmd": ""},
+                "command": {"type": "command", "cmd": "", "terminal": False},
+                "app": {"type": "app", "app": ""},
                 "profile": {"type": "profile", "name": self.S["config"]["active"]},
                 "brightness": {"type": "brightness", "value": "+10"}}[kind]
+
+    def _installed_apps(self):
+        if getattr(self, "_apps", None) is None:
+            apps = [(i.get_id(), i.get_display_name() or i.get_id()) for i in Gio.AppInfo.get_all()
+                    if i.should_show() and i.get_id()]
+            self._apps = sorted(apps, key=lambda x: x[1].lower())
+        return self._apps
+
+    def _app_name(self, app_id):
+        return dict(self._installed_apps()).get(app_id, app_id or "an app")
 
     def _action_row(self, acts, i):
         a = acts[i]
@@ -1151,7 +1169,29 @@ class Window(Adw.ApplicationWindow):
             row.set_subtitle("milliseconds")
             row.add_suffix(entry("ms", "100", 90, numeric=True))
         elif t == "command":
-            row.add_suffix(entry("cmd", "e.g. gnome-terminal"))
+            row.set_subtitle(GLib.markup_escape_text("Runs in your shell, so pipes, && and your PATH work"))
+            row.add_suffix(entry("cmd", "e.g. ~/scripts/deploy.sh && notify-send done"))
+            term = Gtk.CheckButton(label="In terminal", active=bool(a.get("terminal")), valign=Gtk.Align.CENTER,
+                                   tooltip_text="Open a terminal window to show the output")
+            term.connect("toggled", lambda c: (a.__setitem__("terminal", c.get_active()), self.save()))
+            row.add_suffix(term)
+        elif t == "app":
+            apps = [("", "Choose an app…")] + self._installed_apps()
+            ids = [i for i, _ in apps]
+            dd = Gtk.DropDown.new_from_strings([n for _, n in apps])
+            dd.set_enable_search(True)
+            dd.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+            dd.set_valign(Gtk.Align.CENTER)
+            dd.set_size_request(260, -1)
+            if a.get("app") in ids:
+                dd.set_selected(ids.index(a["app"]))
+
+            def pick(d, _):
+                if d.get_selected() < len(ids):
+                    a["app"] = ids[d.get_selected()]
+                    self.save()
+            dd.connect("notify::selected", pick)
+            row.add_suffix(dd)
         elif t == "profile":
             names = list(self.S["config"]["profiles"])
             dd = Gtk.DropDown.new_from_strings(names)

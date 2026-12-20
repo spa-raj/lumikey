@@ -291,7 +291,7 @@ def validate_profile(p):
         if m.get("mode", "once") not in ("once", "while_held", "toggle"):
             raise ValueError("macro mode must be once, while_held or toggle")
         for a in m.get("actions", []):
-            if a.get("type") not in ("combo", "text", "key", "delay", "command", "profile", "brightness"):
+            if a.get("type") not in ("combo", "text", "key", "delay", "command", "app", "profile", "brightness"):
                 raise ValueError(f"unknown macro action {a.get('type')!r}")
 
 
@@ -356,6 +356,9 @@ def make_handler(app):
             try:
                 if path == "/api/state":
                     return self._send(200, app.state())
+                if path == "/api/apps":
+                    from .macros import installed_apps
+                    return self._send(200, {"apps": [{"id": i, "name": n} for i, n in installed_apps()]})
                 if path == "/api/frame":
                     frame = app.engine.frame
                     return self._send(200, {"mode": app.engine.mode,
@@ -405,8 +408,13 @@ def make_handler(app):
                     return self._send(200, {"events": app.capture_stop()})
                 elif path == "/api/macro/test":
                     validate_profile({"macros": {"p1": body}})
-                    threading.Thread(target=lambda: [app.macros.run_action(a) for a in body.get("actions", [])],
-                                     daemon=True).start()
+                    acts = body.get("actions", [])
+                    # launch errors (missing app, no terminal) come straight back to the caller
+                    for a in acts:
+                        if a.get("type") in ("command", "app") and len(acts) == 1:
+                            app.macros.run_action(a)
+                            return self._send(200, {"ok": True})
+                    threading.Thread(target=lambda: [app.macros.run_action(a) for a in acts], daemon=True).start()
                 elif path == "/api/identify":
                     keys = body.get("keys") or []
                     slots = [int(s) for s in body.get("slots") or []]
@@ -416,7 +424,7 @@ def make_handler(app):
                 else:
                     return self._send(404, {"error": "not found"})
                 self._send(200, {"ok": True})
-            except (KeyError, ValueError, TypeError) as e:
+            except (KeyError, ValueError, TypeError, RuntimeError) as e:
                 self._send(400, {"error": str(e)})
             except OSError as e:
                 self._send(500, {"error": str(e)})

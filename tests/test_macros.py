@@ -1,0 +1,60 @@
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from lumikey import macros
+from lumikey.config import expand
+
+
+class Keys(unittest.TestCase):
+    def test_empty_means_no_keys(self):
+        self.assertEqual(expand([]), [])
+        self.assertEqual(len(expand(None)), 113)
+
+
+class Launch(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        p = mock.patch.object(macros, "_spawn", side_effect=lambda argv, name, log=print: self.calls.append(argv))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_command_uses_login_shell(self):
+        with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/zsh"}):
+            macros.run_command("echo hi | wc -c && true")
+        self.assertEqual(self.calls[-1], ["/usr/bin/zsh", "-lc", "echo hi | wc -c && true"])
+
+    def test_unusual_shell_falls_back_to_bash(self):
+        with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}):
+            macros.run_command("ls")
+        self.assertEqual(self.calls[-1][0], "/bin/bash")
+
+    def test_terminal(self):
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/" + p if p == "ptyxis" else None), \
+                mock.patch.dict(os.environ, {"TERMINAL": ""}):
+            macros.run_command("htop", terminal=True)
+        argv = self.calls[-1]
+        self.assertEqual(argv[:4], ["ptyxis", "--", "/bin/bash", "-lc"])
+        self.assertTrue(argv[4].startswith("htop\n"))
+        self.assertIn("read -r _", argv[4])
+
+    def test_empty_command(self):
+        with self.assertRaises(ValueError):
+            macros.run_command("   ")
+
+    def test_open_app(self):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "applications"))
+        path = os.path.join(d, "applications", "demo.desktop")
+        open(path, "w").write("[Desktop Entry]\nType=Application\nName=Demo\nExec=true\n")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_DATA_DIRS": d}), \
+                mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/gio" if p == "gio" else None):
+            macros.open_app("demo")
+        self.assertEqual(self.calls[-1], ["gio", "launch", path])
+        with self.assertRaises(RuntimeError):
+            macros.open_app("not-installed.desktop")
+
+
+if __name__ == "__main__":
+    unittest.main()
