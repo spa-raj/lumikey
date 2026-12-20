@@ -228,6 +228,9 @@ class Window(Adw.ApplicationWindow):
         self.bright_btn.set_popover(pop)
         hb.pack_end(self.bright_btn)
         tv.add_top_bar(hb)
+        self.update_banner = Adw.Banner(button_label="Restart")
+        self.update_banner.connect("button-clicked", self._restart)
+        tv.add_top_bar(self.update_banner)
 
         # stage
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -278,6 +281,7 @@ class Window(Adw.ApplicationWindow):
         def done(st):
             first = self.S is None
             self.S = st
+            self._check_version(st.get("version"))
             if full or first or self.P is None:
                 self._take_profile()
                 self.rebuild_all()
@@ -293,6 +297,28 @@ class Window(Adw.ApplicationWindow):
             else:
                 self.toast(e)
         self.api.call("GET", "/api/state", done=done, fail=fail)
+
+    def _check_version(self, service_version):
+        if service_version and service_version != __version__ and not self.update_banner.get_revealed():
+            self.update_banner.set_title(f"Lumikey was updated to {GLib.markup_escape_text(service_version)}. "
+                                         "Restart the app to use the new version.")
+            self.update_banner.set_revealed(True)
+
+    def _restart(self, *_):
+        import os
+        import sys
+        self.save_now()
+        os.execv(sys.executable, [sys.executable, "-m", "lumikey", "gui"])
+
+    def save_now(self):
+        if self._save_src:
+            GLib.source_remove(self._save_src)
+            self._save_src = None
+            name = self.S["config"]["active"]
+            try:
+                self.api.call_sync("PUT", "/api/profiles/" + GLib.uri_escape_string(name, None, False), self.P)
+            except Exception:
+                pass
 
     def _poll_state(self):
         if self.is_visible():
@@ -695,7 +721,7 @@ class Window(Adw.ApplicationWindow):
         keys = ["all"] if L.get("keys") is None else L["keys"]
         groups = [GROUP_NAMES.get(k, k) for k in keys if k in GROUPS]
         extra = len([k for k in keys if k not in GROUPS])
-        parts = groups + ([f"{extra} keys"] if extra else [])
+        parts = groups + ([f"{extra} key" + ("s" if extra != 1 else "")] if extra else [])
         return f"{EFFECT_NAMES.get(L['effect'], L['effect'])} · {', '.join(parts) or 'no keys yet'}"
 
     def _layer_row(self, i):
@@ -789,7 +815,7 @@ class Window(Adw.ApplicationWindow):
             elif not keys:
                 hint = f"Click keys to add them to “{L.get('name') or 'this layer'}”"
             elif whole:
-                hint = f"“{L.get('name') or 'This layer'}” covers the whole keyboard. Click a key to remove it."
+                hint = f"“{L.get('name') or 'This layer'}” covers the whole keyboard. Click a key to light only that key."
             else:
                 hint = f"Click keys to add or remove them from “{L.get('name') or 'this layer'}”"
             self.hint_label.set_label(hint)
@@ -952,7 +978,13 @@ class Window(Adw.ApplicationWindow):
             self._paint(L, key, erase)
         else:
             s = expand(L.get("keys"))
-            if key in s:
+            if len(s) == len(SEQ.KEYS):
+                # a whole-keyboard layer: a click means "just this key", not "everything but it"
+                s = [key]
+                self.toast(f"“{L.get('name') or 'This layer'}” now lights only the keys you pick. "
+                           "Choose Whole keyboard to light everything again.")
+                GLib.idle_add(lambda: (self.rebuild_all(), False)[1])
+            elif key in s:
                 s.remove(key)
             else:
                 s.append(key)

@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an effect, a macro step or anything else
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The thing you're trying to do, rather than a specific solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Lumikey help?
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Does OMEN Gaming Hub or Light Studio do this on Windows?
+      options: ["Yes", "No", "Not sure"]

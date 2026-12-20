@@ -1,134 +1,163 @@
 # Lumikey
 
+[![CI](https://github.com/spa-raj/lumikey/actions/workflows/ci.yml/badge.svg)](https://github.com/spa-raj/lumikey/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/spa-raj/lumikey)](https://github.com/spa-raj/lumikey/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 RGB lighting, effects and macros for the **HP OMEN Sequencer** keyboard on Linux. It's an open-source replacement for OMEN Gaming Hub and OMEN Light Studio, which only run on Windows.
 
-- All 9 **built-in keyboard effects** (wave, ripple, ghosting, starlight, raindrop, line streak, breathing, colour cycle) with the Galaxy / Volcano / Jungle / Ocean / custom themes, 3 speeds, wave directions and ripple sizes
-- **Per-key colours** and **layered effects per zone**, like Light Studio: stack a wave on the letters, a breathing glow on WASD and ripples on top
-- **Interactive effects** that react to typing, **screen sync** (ambient) and a **music visualizer**
-- **Macros on P1–P5** (and the OMEN key): key combos, typed text, delays, opening an app, running a command in your shell or in a terminal window, and profile switching. You can record them and pick once, repeat-while-held or toggle.
-- **Profiles** with import/export, global **brightness**
-- Comes back on its own after **sleep, reboot or unplugging** the keyboard
-- A native **GTK 4 / libadwaita app** with a live, glowing preview of your keyboard, a `lumikey` **CLI**, and a per-user **systemd service**
-- Pure Python and your system's GTK. You don't need pip or a compiler.
+![Lumikey's lighting page: a live, glowing preview of the keyboard above a list of effect layers](docs/screenshot.png)
 
-![Lumikey](docs/screenshot.png)
+## Features
+
+- **A native app** (GTK 4 + libadwaita) that follows your system's light/dark mode and accent colour, with a live preview of your keyboard you can click to choose or paint keys
+- **All 9 onboard effects**: wave, ripple, ghosting, starlight, raindrop, line streak, breathing and colour cycle, with the Galaxy, Volcano, Jungle, Ocean or custom themes, 3 speeds, wave directions and ripple sizes
+- **Layers per zone**, like Light Studio: stack a wave on the letters, a breathing glow on WASD and ripples on top
+- **Per-key painting**, gradients, **effects that react to typing**, **screen sync** and a **music visualizer**
+- **Macros on P1–P5 and the OMEN key**: key combinations, typed text, waits, opening an app, running a command (in the background or in a terminal window), switching profiles and brightness. Record them from your typing, and play once, repeat while held or toggle.
+- **Profiles** with import and export, and global **brightness**
+- Lighting comes back by itself after **sleep, reboot or unplugging** the keyboard
+- A `lumikey` **command line** tool for scripts and keybindings
+- Typing is never interrupted: Lumikey talks to the lighting interface only
 
 ## Install
 
-### Ubuntu and Debian (.deb)
+### Ubuntu and Debian
 
-Download `lumikey_<version>_all.deb` from the [latest release](https://github.com/spa-raj/lumikey/releases/latest) and install it:
+Download the latest `.deb` and install it. This needs Ubuntu 24.04 or newer, or Debian 13.
 
 ```bash
-sudo apt install ./lumikey_*_all.deb
+gh release download -R spa-raj/lumikey -p '*.deb' -D /tmp     # or download it from the Releases page
+sudo apt install /tmp/lumikey_*_all.deb
 ```
 
-It needs Ubuntu 24.04 or newer (or Debian 13), because it uses libadwaita 1.5+. The package installs the app, its menu entry and icon, the `lumikey` command, a udev rule that gives your desktop session access to the keyboard and to `/dev/uinput` (needed for macros), and a user service that starts when you log in. **Unplug and replug the keyboard** after the first install, then open **Lumikey** from your app menu, or press the OMEN key.
+Then:
 
-In the app, go to **Settings** and press **Learn** next to P1–P5 once, so macros know your keys.
+1. **Unplug and replug the keyboard** (first install only), so the new device permissions apply.
+2. Open **Lumikey** from your app menu, or press the OMEN key.
+3. In **Settings**, press **Learn** next to P1–P5 and the OMEN key, then press that key. Macros need this once.
 
-Remove it with `sudo apt remove lumikey`. Your profiles stay in `~/.config/lumikey`.
+To update, install the newer `.deb` the same way. To remove it, run `sudo apt remove lumikey`. Your profiles stay in `~/.config/lumikey`.
 
-### Other distributions (from source)
+### Other distributions, from source
 
 ```bash
 git clone https://github.com/spa-raj/lumikey.git
 cd lumikey
-./install.sh
+./install.sh          # installs to ~/.local; asks for sudo once, for the udev rule
 ```
 
-This installs to `~/.local` and asks for `sudo` once, for the udev rule. Remove it with `./uninstall.sh`.
+Remove it with `./uninstall.sh`.
 
-**Requirements:** systemd, Python 3.10+, GTK 4 and libadwaita 1.5+ with PyGObject for the app (`lumikey ui --web` opens a browser panel if you don't have them), PipeWire (`pw-record`) for the music visualizer, and GStreamer's PipeWire plugin + `xdg-desktop-portal` for screen sync.
+**Requirements:** systemd, Python 3.10+, PyGObject with GTK 4 and libadwaita 1.5+ for the app. Without those, `lumikey ui --web` opens a browser panel instead. The music visualizer needs PipeWire (`pw-record`), and screen sync needs GStreamer's PipeWire plugin and `xdg-desktop-portal`.
 
 ### Why not a Snap?
 
-Snap's sandbox can't open `/dev/hidraw` devices on regular desktop installs. The `hidraw` interface needs a slot that only Ubuntu Core gadget snaps provide. A store release would need *classic* confinement, which Canonical approves case by case. If that changes, a snap will follow.
+Snap's sandbox can't open `/dev/hidraw` devices on regular desktop installs, because the `hidraw` interface needs a slot that only Ubuntu Core gadget snaps provide. A store release would need *classic* confinement, which Canonical approves case by case. A snap will follow if that changes.
+
+## Using Lumikey
+
+**Lighting** has two modes:
+
+| | Onboard effect | Layers |
+|---|---|---|
+| Runs on | the keyboard's own chip, using no CPU | your computer (about 1% CPU at 30 fps) |
+| Effects | colour cycle, starlight, breathing, ghosting, ripple, wave, line streak, raindrop | solid colour, paint keys, gradient, breathing, colour cycle, wave, starlight, raindrop, light on keypress, ripple, line streak, music visualizer, screen sync |
+| Where | whole keyboard | any keys or groups, stacked |
+| Colours | Galaxy\*, Volcano, Jungle, Ocean, or 2–4 custom colours | any colours, or the rainbow / volcano / jungle / ocean / galaxy / OMEN palettes |
+
+\* Galaxy only works with colour cycle and wave, the same as on Windows.
+
+In Layers mode, press **Add layer** and choose an effect. A new layer starts with no keys. Click keys on the keyboard preview (or drag across them), or pick groups such as WASD, Arrows or P1–P5. The top layer is drawn over the ones below it. With the preview focused, the arrow keys move between keys and Space selects one.
+
+**Macros** belong to the current profile. Switch one on, then add steps:
+
+| Step | What it does |
+|---|---|
+| Key combination | Presses something like `ctrl+shift+t` |
+| Type text | Types text, using the US layout |
+| Single key | Taps, presses or releases one key |
+| Wait | Pauses for a number of milliseconds |
+| Open app | Opens any app from your app menu |
+| Run command | Runs a command in your login shell, so pipes, `&&` and your `PATH` work. Turn on **In terminal** to see the output in a terminal window |
+| Switch profile | Changes the lighting profile |
+| Set brightness | Sets brightness, or changes it with `+10` / `-10` |
+
+**Record** fills in steps from your typing, and **Test** plays the macro straight away.
 
 ## Command line
 
 ```bash
-lumikey static red                       # whole keyboard one colour
-lumikey keys all 200010 wasd ff0000 pkeys white   # per key / per group
+lumikey ui                                   # open the app (--web for the browser panel)
+lumikey static red                           # whole keyboard one colour
+lumikey keys all 200010 wasd ff0000 pkeys white
 lumikey effect wave --theme galaxy --direction left --speed fast
 lumikey effect ripple --colors ff0000 00ffff --size big
 lumikey off
 lumikey brightness 40
-lumikey profile                          # list
+lumikey profile                              # list profiles
 lumikey profile --use Gaming
 lumikey profile --export Gaming > gaming.json
 lumikey profile --import gaming.json --name "Gaming 2"
-lumikey identify wasd 69                 # flash keys (or LED slot numbers)
-lumikey ui                               # open the app (--web for the browser panel)
-lumikey list-keys                        # key and group names
+lumikey learn                                # teach it the P1-P5 and OMEN keys
+lumikey identify wasd 69                     # flash keys, groups or LED slot numbers
+lumikey list-keys
 lumikey status
 ```
 
-`static`, `keys` and `effect` save themselves as the **Quick** profile. If the service isn't running, they write straight to the keyboard instead.
+`static`, `keys` and `effect` save their result as the **Quick** profile. If the service isn't running, they write straight to the keyboard instead. `man lumikey` has the details.
 
-## Built-in vs layered effects
-
-| | Built-in (onboard) | Layers |
-|---|---|---|
-| Runs on | the keyboard's chip | your CPU (about 1% at 30 fps) |
-| Effects | color cycle, starlight, breathing, ghosting, ripple, wave, line streak, raindrop | static, per-key, gradient, breathing, color cycle, wave, starlight, raindrop, reactive (interactive), ripple, line streak, music, screen sync |
-| Zones | whole keyboard | any keys or groups, stacked |
-| Themes | Galaxy*, Volcano, Jungle, Ocean, or 2–4 custom colours | any colours, plus rainbow/volcano/jungle/ocean/galaxy/omen palettes |
-
-\* Galaxy only works with color cycle and wave, the same as on Windows.
-
-## Feature parity with OMEN Gaming Hub / Light Studio
+## Compared with OMEN Gaming Hub and Light Studio
 
 | Windows feature | Lumikey |
 |---|---|
 | Static colour, per-key colours, key groups | ✅ |
-| Onboard animations, themes, speed, direction, size | ✅ all 9 |
+| Onboard animations with themes, speed, direction and size | ✅ all 9 |
 | Light Studio layers per zone | ✅ |
 | Interactive (reactive) effects | ✅ onboard and layered |
-| Ambient / screen sync | ✅ through the screen-cast portal (asks once for permission) |
-| Profiles | ✅ local JSON, import/export |
-| P1–P5 macros (record, repeat modes) | ✅ |
+| Ambient / screen sync | ✅ through the desktop's screen-sharing permission, asked once |
+| Profiles | ✅ local, with import and export |
+| P1–P5 macros with recording and repeat modes | ✅ plus opening apps and running commands |
 | OMEN key opens the app | ✅ |
-| Brightness | ✅ for per-key, layers and custom-colour onboard effects (preset themes play at full brightness) |
-| Sync with other HP/Razer/Hue devices, HP account cloud sync | ❌ out of scope |
+| Brightness | ✅ for layers, per-key colours and custom-colour onboard effects. Preset themes play at full brightness because the keyboard's own brightness command isn't known yet |
+| Lighting sync with other HP, Razer or Hue devices; HP account cloud sync | ❌ |
 
 ## How it works
 
-The keyboard takes 64-byte HID reports on USB interface 2. Lumikey writes them to that interface's `/dev/hidraw` node. The kernel's own keyboard driver stays attached, so typing is never interrupted. The packet formats are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+The keyboard accepts 64-byte HID reports on USB interface 2. Lumikey writes them to that interface's `/dev/hidraw` node, while the kernel's keyboard driver stays attached to the typing interfaces. The packet formats are documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-The service (`python3 -m lumikey daemon`) owns the keyboard. It renders layers, reads key events from `/dev/input` for reactive effects and macros, and plays macros through a virtual keyboard on `/dev/uinput`. The app and the CLI talk to it over a local API on `http://127.0.0.1:47271/`, which also serves a browser panel. That API only answers requests addressed to localhost that carry a random per-start token, so other websites can't drive it. When the system resumes from sleep (it watches `CLOCK_BOOTTIME`) or the keyboard is plugged back in, it re-sends your lighting.
+A per-user service (`lumikey.service`) owns the keyboard. It renders layers, reads key events from `/dev/input` for reactive effects and macros, plays macros through a virtual keyboard on `/dev/uinput`, and starts apps and commands in their own systemd scopes. The app and the CLI talk to it through a local API on `127.0.0.1:47271`. That API only accepts requests addressed to localhost that carry a token created at each start, so websites can't drive it. When the computer wakes from sleep or the keyboard is plugged back in, the service sends your lighting again.
 
 ### Security notes
 
-The udev rule gives the **logged-in desktop user** (via `uaccess`) read access to this keyboard's input events and write access to `/dev/uinput`. That is what reactive effects and macros need, and it's the same access Steam and other input tools ask for. It also means programs running as you can read keys typed on this keyboard. If you don't want that, delete the second and third rules in `/etc/udev/rules.d/70-lumikey.rules`. Lighting will still work; reactive effects and macros won't.
+The udev rule (`/usr/lib/udev/rules.d/70-lumikey.rules`) lets the **logged-in desktop user** read this keyboard's key events and use `/dev/uinput`. Reactive effects and macros need this, and Steam and other input tools ask for the same access. It also means programs running as you can read what you type on this keyboard. To turn that off, copy the file to `/etc/udev/rules.d/` and delete its second and third rules. Lighting keeps working; reactive effects and macros stop.
+
+**Only import profiles you trust.** A profile's macros can run commands as you when you press a P key. Open an imported profile's Macros page before you use its macro keys.
 
 ## Troubleshooting
 
-- **"No permission to write /dev/hidrawN"**: run `./install.sh`, then unplug and replug the keyboard.
-- **Macros don't fire**: run `lumikey learn`, and check `lumikey status` for `/dev/uinput` errors.
-- **Screen sync is dark**: the first time, a "share your screen" dialog appears. Pick your monitor. Logs: `journalctl --user -u lumikey -f`.
-- **A key lights the wrong LED**: run `lumikey identify <slot>` and open an issue with the slot number and the key that lit up.
+| Problem | Fix |
+|---|---|
+| "No permission to write /dev/hidrawN" | Unplug and replug the keyboard after installing. Check that `/usr/lib/udev/rules.d/70-lumikey.rules` exists |
+| The app says Lumikey isn't running | Press **Start Lumikey**, or run `systemctl --user restart lumikey` |
+| Macros don't fire | Learn the keys in Settings (or `lumikey learn`), and check the Status section for `/dev/uinput` errors |
+| Screen sync stays dark | The first time, your desktop asks which screen to share. Pick your monitor |
+| A key lights the wrong LED | Run `lumikey identify <slot>` and [report it](https://github.com/spa-raj/lumikey/issues/new?template=key_mapping.yml) |
+| Anything else | `lumikey status` and `journalctl --user -u lumikey -n 50` show what the service sees |
 
-## Development
+## Contributing
 
-```bash
-python3 -m unittest discover -s tests          # tests
-XDG_CONFIG_HOME=/tmp/lk python3 tools/dev_daemon.py --port 47299   # service with a simulated keyboard
-XDG_CONFIG_HOME=/tmp/lk python3 -m lumikey gui  # the app against it
-./packaging/deb/build.sh                         # builds dist/lumikey_<version>_all.deb
-```
-
-Pushing a `v*` tag builds the .deb and attaches it to a GitHub release.
+Bug reports, key-mapping fixes, protocol findings and code are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run Lumikey against a simulated keyboard, how the code is organised and how to send a change.
 
 ## Credits
 
-The protocol was worked out by the authors of these projects, which Lumikey uses as references. No code is copied from them.
+The protocol was first worked out by these projects, which Lumikey uses as references. No code is copied from them.
 
 - [slysherz/lights-for-omen-sequencer](https://github.com/slysherz/lights-for-omen-sequencer): per-key colour packets and LED order
-- [simrat39/sequencer_lighting_linux](https://github.com/simrat39/sequencer_lighting_linux): built-in animations, themes and speeds
+- [simrat39/sequencer_lighting_linux](https://github.com/simrat39/sequencer_lighting_linux): onboard animations, themes and speeds
 
-Not affiliated with HP or OMEN.
+Lumikey is not affiliated with HP or OMEN.
 
 ## License
 
-MIT
+[MIT](LICENSE)

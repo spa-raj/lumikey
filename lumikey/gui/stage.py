@@ -120,7 +120,7 @@ class Stage(Gtk.Widget):
         drag.connect("drag-update", self._on_drag)
         self.add_controller(drag)
         self._drag_start = None
-        drag.connect("drag-begin", lambda g, x, y: setattr(self, "_drag_start", (x, y)))
+        drag.connect("drag-begin", self._on_drag_begin)
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", self._on_motion)
         motion.connect("leave", lambda *_: self._set_hover(None))
@@ -191,11 +191,16 @@ class Stage(Gtk.Widget):
             shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
             self.emit("key-pressed", k, gesture.get_current_button(), shift)
 
+    def _on_drag_begin(self, gesture, x, y):
+        self._drag_start = (x, y)
+        self._drag_last = self.key_at(x, y)   # the click itself handles this key
+
     def _on_drag(self, gesture, dx, dy):
         if not self._drag_start:
             return
         k = self.key_at(self._drag_start[0] + dx, self._drag_start[1] + dy)
-        if k:
+        if k and k != self._drag_last:
+            self._drag_last = k
             self.emit("key-dragged", k)
 
     def _on_motion(self, ctl, x, y):

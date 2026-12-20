@@ -30,6 +30,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.3" date="2026-12-20">
+      <description><p>New icon. Clicking a key on a whole-keyboard layer selects just that key. The app offers a restart after an update.</p></description>
+    </release>
     <release version="0.2.2" date="2026-12-20">
       <description><p>Macros can open apps and run commands in your shell or a terminal window. New layers start with no keys selected.</p></description>
     </release>

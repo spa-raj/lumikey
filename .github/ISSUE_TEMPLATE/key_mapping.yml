@@ -1,0 +1,23 @@
+name: Wrong key lights up
+description: A key's LED is mapped to the wrong key
+labels: [key-mapping]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Run `lumikey identify <slot>` to light a single LED slot, or `lumikey identify <key>` (for example `lumikey identify menu`) to see which LED Lumikey uses for a key. `lumikey list-keys` shows the key names.
+  - type: textarea
+    id: mapping
+    attributes:
+      label: What's wrong
+      description: For each problem, give the slot or key name you tried and the key that actually lit up.
+      placeholder: "lumikey identify 13 lights the right Win key, but Lumikey calls it menu"
+    validations:
+      required: true
+  - type: input
+    id: layout
+    attributes:
+      label: Keyboard layout or region
+      placeholder: "US ANSI, UK ISO, German QWERTZ…"
+    validations:
+      required: true
