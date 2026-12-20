@@ -1,0 +1,27 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the version
+        run: test "v$(python3 -c 'import lumikey; print(lumikey.__version__)')" = "${GITHUB_REF_NAME}"
+      - run: python3 -m unittest discover -s tests
+      - run: sudo apt-get update && sudo apt-get install -y lintian appstream desktop-file-utils
+      - run: ./packaging/deb/build.sh
+      - run: lintian --fail-on error dist/*.deb
+      - run: appstreamcli validate --no-net data/*.metainfo.xml && desktop-file-validate data/*.desktop
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.deb --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.deb --title "Lumikey ${GITHUB_REF_NAME#v}" --generate-notes
+          fi

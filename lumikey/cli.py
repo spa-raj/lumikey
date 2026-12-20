@@ -202,9 +202,13 @@ def cmd_list_keys(a, api):
 
 
 def cmd_ui(a, api):
+    from . import gui
+    if gui.available() and not a.web:
+        return gui.main([sys.argv[0]])
     if not api.alive():
         raise SystemExit("service not running (systemctl --user start lumikey)")
-    api.call("POST", "/api/open", {})
+    import webbrowser
+    webbrowser.open(f"http://127.0.0.1:{api.port}/")
 
 
 def main(argv=None):
@@ -212,7 +216,9 @@ def main(argv=None):
     ap.add_argument("--version", action="version", version=f"lumikey {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("ui", help="open the control panel")
+    p = sub.add_parser("ui", help="open the Lumikey app")
+    p.add_argument("--web", action="store_true", help="open the browser panel instead")
+    sub.add_parser("gui", help=argparse.SUPPRESS)
     sub.add_parser("status", help="show service and keyboard status")
     p = sub.add_parser("static", help="whole keyboard one colour")
     p.add_argument("color")
@@ -242,6 +248,9 @@ def main(argv=None):
     p.add_argument("--port", type=int)
 
     a = ap.parse_args(argv)
+    if a.cmd == "gui":
+        from . import gui
+        return gui.main([sys.argv[0]])
     if a.cmd == "daemon":
         from . import daemon
         return daemon.main(["--port", str(a.port)] if a.port else [])

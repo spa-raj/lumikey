@@ -99,15 +99,25 @@ class App:
             led = "home" if name == "omen" else name
             self.engine.key_event(led)
         if pkey:
-            if pkey == "omen" and value == 1 and self.cfg.data.get("omen_key_opens_app", True) \
-                    and "omen" not in self.cfg.active_profile.get("macros", {}):
-                self.open_ui()
-                return
             macro = self.cfg.active_profile.get("macros", {}).get(pkey)
+            if macro and macro.get("disabled"):
+                macro = None
+            if pkey == "omen" and not macro:
+                if value == 1 and self.cfg.data.get("omen_key_opens_app", True):
+                    self.open_ui()
+                return
             if macro and value in (0, 1):
                 self.macros.trigger(pkey, macro, value == 1)
 
     def open_ui(self):
+        from . import gui
+        if gui.available():
+            pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            env = dict(os.environ)
+            env["PYTHONPATH"] = pkg_root + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            subprocess.Popen([sys.executable, "-m", "lumikey", "gui"], env=env, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
         url = f"http://127.0.0.1:{self.port}/"
         opener = shutil.which("xdg-open") or shutil.which("gio")
         if opener:

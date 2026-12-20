@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="glow" cx="64" cy="92" r="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff2a3a" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#e60012" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#e60012" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="plateclip"><rect x="8" y="22" width="112" height="96" rx="18"/></clipPath>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d1f26"/>
+      <stop offset="1" stop-color="#0c0d10"/>
+    </linearGradient>
+    <linearGradient id="skirt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a1418"/>
+      <stop offset="1" stop-color="#ff4a55"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b3e48"/>
+      <stop offset="1" stop-color="#25272e"/>
+    </linearGradient>
+  </defs>
+  <!-- base plate -->
+  <rect x="8" y="22" width="112" height="96" rx="18" fill="url(#plate)"/>
+  <rect x="8" y="110" width="112" height="8" rx="4" fill="#060608" opacity="0.6"/>
+  <!-- light from under the cap -->
+  <ellipse cx="64" cy="88" rx="56" ry="34" fill="url(#glow)" clip-path="url(#plateclip)"/>
+  <!-- keycap -->
+  <rect x="26" y="30" width="76" height="70" rx="14" fill="url(#skirt)"/>
+  <rect x="33" y="33" width="62" height="54" rx="10" fill="url(#top)"/>
+  <rect x="33" y="33" width="62" height="2" rx="1" fill="#ffffff" opacity="0.18"/>
+  <!-- legend: L, lit from below -->
+  <path d="M55 46 v26 h20" stroke="#ff5b66" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

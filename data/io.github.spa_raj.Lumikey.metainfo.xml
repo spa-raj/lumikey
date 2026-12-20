@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.spa_raj.Lumikey</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lumikey</name>
+  <summary>RGB lighting, effects and macros for the HP OMEN Sequencer</summary>
+  <developer id="io.github.spa_raj">
+    <name>Sparsh Raj</name>
+  </developer>
+  <description>
+    <p>Lumikey controls the HP OMEN Sequencer keyboard on Linux, replacing OMEN Gaming Hub and OMEN Light Studio.</p>
+    <ul>
+      <li>All nine onboard effects with their themes, speeds and directions</li>
+      <li>Per-key colours and stacked effect layers on any keys</li>
+      <li>Effects that react to typing, screen sync and a music visualizer</li>
+      <li>Macros on P1–P5 and the OMEN key</li>
+      <li>Profiles, brightness, and lighting that comes back after sleep</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.spa_raj.Lumikey.desktop</launchable>
+  <url type="homepage">https://github.com/spa-raj/lumikey</url>
+  <url type="bugtracker">https://github.com/spa-raj/lumikey/issues</url>
+  <provides>
+    <modalias>usb:v03F0p1F41*</modalias>
+  </provides>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.0" date="2026-12-20">
+      <description><p>Native GTK 4 and libadwaita app, Debian package, screen sync fix.</p></description>
+    </release>
+    <release version="0.1.0" date="2026-12-20"/>
+  </releases>
+</component>

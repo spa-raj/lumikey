@@ -8,10 +8,28 @@ RGB lighting, effects and macros for the **HP OMEN Sequencer** keyboard on Linux
 - **Macros on P1–P5** (and the OMEN key): key combos, typed text, delays, commands and profile switching. You can record them and pick once, repeat-while-held or toggle.
 - **Profiles** with import/export, global **brightness**
 - Comes back on its own after **sleep, reboot or unplugging** the keyboard
-- A **control panel** in your browser, a `lumikey` **CLI**, and a user **systemd service**
-- Pure Python 3 standard library. You don't need pip or a compiler.
+- A native **GTK 4 / libadwaita app** with a live, glowing preview of your keyboard, a `lumikey` **CLI**, and a per-user **systemd service**
+- Pure Python and your system's GTK. You don't need pip or a compiler.
+
+![Lumikey](docs/screenshot.png)
 
 ## Install
+
+### Ubuntu and Debian (.deb)
+
+Download `lumikey_<version>_all.deb` from the [latest release](https://github.com/spa-raj/lumikey/releases/latest) and install it:
+
+```bash
+sudo apt install ./lumikey_*_all.deb
+```
+
+It needs Ubuntu 24.04 or newer (or Debian 13), because it uses libadwaita 1.5+. The package installs the app, its menu entry and icon, the `lumikey` command, a udev rule that gives your desktop session access to the keyboard and to `/dev/uinput` (needed for macros), and a user service that starts when you log in. **Unplug and replug the keyboard** after the first install, then open **Lumikey** from your app menu, or press the OMEN key.
+
+In the app, go to **Settings** and press **Learn** next to P1–P5 once, so macros know your keys.
+
+Remove it with `sudo apt remove lumikey`. Your profiles stay in `~/.config/lumikey`.
+
+### Other distributions (from source)
 
 ```bash
 git clone https://github.com/spa-raj/lumikey.git
@@ -19,18 +37,13 @@ cd lumikey
 ./install.sh
 ```
 
-The installer copies Lumikey to `~/.local/share/lumikey`, adds the `lumikey` command and an app-menu entry, and starts the `lumikey` user service. It asks for `sudo` only once, to add a udev rule that gives your desktop session access to the keyboard and to `/dev/uinput` (needed for macros). **Unplug and replug the keyboard** after the first install.
+This installs to `~/.local` and asks for `sudo` once, for the udev rule. Remove it with `./uninstall.sh`.
 
-Then open the control panel:
+**Requirements:** systemd, Python 3.9+, GTK 4 and libadwaita 1.5+ with PyGObject for the app (`lumikey ui --web` opens a browser panel if you don't have them), PipeWire (`pw-record`) for the music visualizer, and GStreamer's PipeWire plugin + `xdg-desktop-portal` for screen sync.
 
-```bash
-lumikey ui          # or "Lumikey" in your app menu, or press the OMEN key
-lumikey learn       # once: press P1..P5 and the OMEN key when asked
-```
+### Why not a Snap?
 
-Remove it with `./uninstall.sh`. Your profiles stay in `~/.config/lumikey`.
-
-**Requirements:** Linux with systemd, Python 3.9+, PipeWire (`pw-record`) for the music visualizer, and GStreamer + PyGObject + `xdg-desktop-portal` for screen sync. Ubuntu 22.04+ and Fedora have all of these by default.
+Snap's sandbox can't open `/dev/hidraw` devices on regular desktop installs. The `hidraw` interface needs a slot that only Ubuntu Core gadget snaps provide. A store release would need *classic* confinement, which Canonical approves case by case. If that changes, a snap will follow.
 
 ## Command line
 
@@ -46,6 +59,7 @@ lumikey profile --use Gaming
 lumikey profile --export Gaming > gaming.json
 lumikey profile --import gaming.json --name "Gaming 2"
 lumikey identify wasd 69                 # flash keys (or LED slot numbers)
+lumikey ui                               # open the app (--web for the browser panel)
 lumikey list-keys                        # key and group names
 lumikey status
 ```
@@ -82,7 +96,7 @@ lumikey status
 
 The keyboard takes 64-byte HID reports on USB interface 2. Lumikey writes them to that interface's `/dev/hidraw` node. The kernel's own keyboard driver stays attached, so typing is never interrupted. The packet formats are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-The service (`python3 -m lumikey daemon`) owns the keyboard. It renders layers, reads key events from `/dev/input` for reactive effects and macros, plays macros through a virtual keyboard on `/dev/uinput`, and serves the control panel on `http://127.0.0.1:47271/`. That API only answers requests addressed to localhost that carry a random per-start token, so other websites can't drive it. When the system resumes from sleep (it watches `CLOCK_BOOTTIME`) or the keyboard is plugged back in, it re-sends your lighting.
+The service (`python3 -m lumikey daemon`) owns the keyboard. It renders layers, reads key events from `/dev/input` for reactive effects and macros, and plays macros through a virtual keyboard on `/dev/uinput`. The app and the CLI talk to it over a local API on `http://127.0.0.1:47271/`, which also serves a browser panel. That API only answers requests addressed to localhost that carry a random per-start token, so other websites can't drive it. When the system resumes from sleep (it watches `CLOCK_BOOTTIME`) or the keyboard is plugged back in, it re-sends your lighting.
 
 ### Security notes
 
@@ -94,6 +108,17 @@ The udev rule gives the **logged-in desktop user** (via `uaccess`) read access t
 - **Macros don't fire**: run `lumikey learn`, and check `lumikey status` for `/dev/uinput` errors.
 - **Screen sync is dark**: the first time, a "share your screen" dialog appears. Pick your monitor. Logs: `journalctl --user -u lumikey -f`.
 - **A key lights the wrong LED**: run `lumikey identify <slot>` and open an issue with the slot number and the key that lit up.
+
+## Development
+
+```bash
+python3 -m unittest discover -s tests          # tests
+XDG_CONFIG_HOME=/tmp/lk python3 tools/dev_daemon.py --port 47299   # service with a simulated keyboard
+XDG_CONFIG_HOME=/tmp/lk python3 -m lumikey gui  # the app against it
+./packaging/deb/build.sh                         # builds dist/lumikey_<version>_all.deb
+```
+
+Pushing a `v*` tag builds the .deb and attaches it to a GitHub release.
 
 ## Credits
 

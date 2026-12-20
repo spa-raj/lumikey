@@ -1,0 +1,50 @@
+.TH LUMIKEY 1 "December 2026" "lumikey 0.2.0" "User Commands"
+.SH NAME
+lumikey \- RGB lighting, effects and macros for the HP OMEN Sequencer
+.SH SYNOPSIS
+.B lumikey
+.I command
+[\fIoptions\fR]
+.SH DESCRIPTION
+Controls the lighting and P1\-P5 macro keys of the HP OMEN Sequencer keyboard.
+A per-user service (\fBlumikey.service\fR) owns the keyboard; this command talks to it.
+.SH COMMANDS
+.TP
+.B ui
+Open the Lumikey app (\fB\-\-web\fR opens the browser panel).
+.TP
+.B status
+Show service and keyboard status.
+.TP
+.BI static " COLOR"
+Light the whole keyboard in one colour.
+.TP
+.BI keys " KEY|GROUP COLOR ..."
+Set per-key colours. See \fBlist\-keys\fR.
+.TP
+.BI effect " NAME"
+Start an onboard effect (\fB\-\-theme\fR, \fB\-\-colors\fR, \fB\-\-speed\fR, \fB\-\-direction\fR, \fB\-\-size\fR).
+.TP
+.B off
+Turn the lights off.
+.TP
+.BI brightness " 0-100"
+Set brightness.
+.TP
+.B profile
+List profiles; \fB\-\-use\fR, \fB\-\-export\fR and \fB\-\-import\fR switch, save and load them.
+.TP
+.B learn
+Teach Lumikey the key codes of P1\-P5 and the OMEN key.
+.TP
+.BI identify " KEY|GROUP|SLOT ..."
+Flash keys to find them.
+.TP
+.B daemon
+Run the service in the foreground.
+.SH FILES
+.TP
+.I ~/.config/lumikey/config.json
+Settings and profiles.
+.SH SEE ALSO
+https://github.com/spa-raj/lumikey

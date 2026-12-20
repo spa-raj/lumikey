@@ -110,15 +110,23 @@ class ScreenSource:
 
     def _capture(self, Gst, GLib, ctx, fd, node):
         cw, ch = GRID_W * _SCALE, GRID_H * _SCALE
+        # Let PipeWire pick its own format and rate (GNOME rejects forced ones with
+        # "set output format: -22"); convert and shrink afterwards, throttle in Python.
         desc = (f"pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=1000 ! "
-                f"videoconvert ! videoscale method=bilinear ! videorate ! "
-                f"video/x-raw,format=RGB,width={cw},height={ch},framerate=15/1 ! "
+                f"video/x-raw ! videoconvert ! videoscale method=bilinear ! "
+                f"video/x-raw,format=RGB,width={cw},height={ch},pixel-aspect-ratio=1/1 ! "
                 f"appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false")
         pipe = Gst.parse_launch(desc)
         sink = pipe.get_by_name("sink")
 
+        last = [0.0]
+
         def on_sample(s):
             sample = s.emit("pull-sample")
+            now = time.monotonic()
+            if now - last[0] < 1 / 15:
+                return Gst.FlowReturn.OK
+            last[0] = now
             buf = sample.get_buffer()
             data = buf.extract_dup(0, buf.get_size())
             stride = len(data) // ch

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lumikey
+GenericName=Keyboard Lighting
+Comment=RGB lighting, effects and macros for the HP OMEN Sequencer
+Exec=lumikey ui
+Icon=io.github.spa_raj.Lumikey
+Terminal=false
+Categories=Settings;HardwareSettings;GTK;
+Keywords=RGB;keyboard;lighting;OMEN;HP;macro;Sequencer;LED;
+StartupNotify=true
+DBusActivatable=false

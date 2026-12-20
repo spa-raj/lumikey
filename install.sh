@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install Lumikey for the current user. Only the udev rule needs sudo.
+# Install Lumikey for the current user from source. Only the udev rule needs sudo.
+# On Ubuntu/Debian, the .deb from GitHub Releases is the easier option.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -29,7 +30,10 @@ PYTHONPATH="$APP\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m lumikey "\$@"
 SH
 chmod +x "$BIN/lumikey"
 install -m644 packaging/systemd/lumikey.service "$UNIT/lumikey.service"
-install -m644 packaging/desktop/lumikey.desktop "$APPS/lumikey.desktop"
+install -m644 data/io.github.spa_raj.Lumikey.desktop "$APPS/io.github.spa_raj.Lumikey.desktop"
+sed -i "s#^Exec=lumikey#Exec=$BIN/lumikey#" "$APPS/io.github.spa_raj.Lumikey.desktop"
+install -Dm644 data/io.github.spa_raj.Lumikey.svg "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.spa_raj.Lumikey.svg"
+rm -f "$APPS/lumikey.desktop"
 
 if [ "${LUMIKEY_SKIP_UDEV:-0}" != "1" ]; then
   echo "==> Installing udev rule (needs sudo)"
@@ -47,5 +51,5 @@ systemctl --user restart lumikey.service
 
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: add $BIN to your PATH to use the 'lumikey' command.";; esac
 echo
-echo "Done. Open the control panel with:  lumikey ui   (or 'Lumikey' in your app menu)"
+echo "Done. Open the app with:  lumikey ui   (or 'Lumikey' in your app menu)"
 echo "Teach it your P1-P5 keys once with: lumikey learn"
