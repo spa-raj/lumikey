@@ -88,10 +88,28 @@ DEFAULT = {
     "active": "OMEN Red",
     "brightness": 100,
     "fps": 30,
-    "pkey_codes": {},       # "p1" -> evdev key code, learned with `lumikey learn`
+    "macro_key": {"code": 194, "node_name": None},   # F24: OMEN and P1-P5 all send it
     "omen_key_opens_app": True,
     "profiles": default_profiles(),
 }
+
+
+def _migrate(data):
+    """Older versions keyed macros by p1..p5/omen and learned per-key codes."""
+    from .gestures import LEGACY
+    for prof in data.get("profiles", {}).values():
+        macros = prof.get("macros") or {}
+        if any(k in LEGACY for k in macros):
+            new = {}
+            for k, v in macros.items():
+                new.setdefault(LEGACY.get(k, k), v)
+            prof["macros"] = new
+    old = data.pop("pkey_codes", None) or {}
+    data.pop("grab_nodes", None)
+    for spec in old.values():
+        if isinstance(spec, dict) and spec.get("code"):
+            data["macro_key"] = {"code": spec["code"], "node_name": None}
+            break
 
 
 class Config:
@@ -115,6 +133,7 @@ class Config:
             merged.update(data)
             if not merged.get("profiles"):
                 merged["profiles"] = default_profiles()
+            _migrate(merged)
             if merged["active"] not in merged["profiles"]:
                 merged["active"] = next(iter(merged["profiles"]))
             self.data = merged

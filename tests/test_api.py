@@ -100,14 +100,22 @@ class Api(unittest.TestCase):
         self.assertEqual(self.req("PUT", "/api/profiles/Bad", {"layers": [{"effect": "nope"}]})[0], 400)
         self.assertEqual(self.req("PUT", "/api/profiles/Bad", {"macros": {"q": {"actions": []}}})[0], 400)
 
-    def test_pkey_triggers_macro(self):
-        self.app.cfg.data["pkey_codes"] = {"p1": {"code": 191, "node_name": None}}
-        self.app.cfg.data["profiles"][self.app.cfg.data["active"]]["macros"] = {
-            "p1": {"actions": [{"type": "combo", "keys": "ctrl+c"}]}}
+    def test_macro_key_gestures(self):
+        prof = self.app.cfg.data["profiles"][self.app.cfg.data["active"]]
+        prof["macros"] = {"press": {"actions": [{"type": "combo", "keys": "ctrl+c"}]},
+                          "ctrl+press": {"actions": [{"type": "combo", "keys": "ctrl+v"}]}}
         with mock.patch.object(self.app.macros, "run_action") as run:
-            self.app._on_key(191, 1, "/dev/input/event99")
+            self.app._on_key(194, 1, "/dev/input/event99")
+            self.app._on_key(194, 0, "/dev/input/event99")
             time.sleep(0.2)
-            run.assert_called_once_with({"type": "combo", "keys": "ctrl+c"})
+            run.assert_called_with({"type": "combo", "keys": "ctrl+c"})
+            self.app._on_key(29, 1, "/dev/input/event98")       # hold Ctrl
+            self.app._on_key(194, 1, "/dev/input/event99")
+            self.app._on_key(194, 0, "/dev/input/event99")
+            self.app._on_key(29, 0, "/dev/input/event98")
+            time.sleep(0.2)
+            run.assert_called_with({"type": "combo", "keys": "ctrl+v"})
+        self.assertEqual(self.app.last_gesture[0], "ctrl+press")
 
 
 if __name__ == "__main__":

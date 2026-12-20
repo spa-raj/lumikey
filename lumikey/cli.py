@@ -141,8 +141,11 @@ def cmd_status(a, api):
     print(f"service: running (v{st['version']}) on http://127.0.0.1:{api.port}/")
     print(f"keyboard: {'connected ' + d['path'] if d['connected'] else 'not connected: ' + str(d['error'])}")
     print(f"profile: {st['config']['active']}   brightness: {st['config']['brightness']}%")
-    pk = st["config"].get("pkey_codes") or {}
-    print(f"P keys learned: {', '.join(sorted(pk)) or 'none (run: lumikey learn)'}")
+    mk = st["config"].get("macro_key") or {}
+    print(f"macro key code: {mk.get('code', 194)}   macros: "
+          f"{', '.join(st['macro_triggers'][t] for t in st['config']['profiles'][st['config']['active']].get('macros', {}) if t in st['macro_triggers']) or 'none'}")
+    if st.get("last_gesture"):
+        print(f"last gesture: {st['last_gesture']['label']} ({st['last_gesture']['ago']} s ago)")
     for k, v in st["sources"].items():
         if v:
             print(f"{k}: {v}")
@@ -151,34 +154,20 @@ def cmd_status(a, api):
 
 
 def cmd_learn(a, api):
+    print("Press any macro key (OMEN or P1-P5) within 10 seconds...", flush=True)
     api.call("POST", "/api/capture/start", {"mode": "learn"})
-    codes = {}
     try:
-        for name in ("p1", "p2", "p3", "p4", "p5", "omen"):
-            label = "the OMEN (home) key" if name == "omen" else name.upper()
-            print(f"Press {label} (or wait 8 s to skip)...", flush=True)
-            api.call("POST", "/api/capture/stop")
-            api.call("POST", "/api/capture/start", {"mode": "learn"})
-            deadline = time.time() + 8
-            got = None
-            while time.time() < deadline and not got:
-                time.sleep(0.15)
-                ev = api.call("GET", "/api/state")["capture"]["events"]
-                if ev:
-                    got = ev[0]
-            if got:
-                codes[name] = {"code": got["code"], "node_name": got["node_name"]}
-                print(f"  {name}: key code {got['code']} on '{got['node_name']}'")
-            else:
-                print("  skipped")
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            time.sleep(0.15)
+            ev = api.call("GET", "/api/state")["capture"]["events"]
+            if ev:
+                api.call("POST", "/api/settings", {"macro_key": {"code": ev[0]["code"], "node_name": None}})
+                print(f"saved: macro key code {ev[0]['code']}")
+                return
+        print("no key press seen")
     finally:
         api.call("POST", "/api/capture/stop")
-    if codes:
-        st = api.call("GET", "/api/state")
-        merged = dict(st["config"].get("pkey_codes") or {})
-        merged.update(codes)
-        api.call("POST", "/api/settings", {"pkey_codes": merged})
-        print("saved.")
 
 
 def cmd_identify(a, api):
@@ -239,7 +228,7 @@ def main(argv=None):
     p.add_argument("--name", help="name for an imported profile")
     p = sub.add_parser("brightness", help="0-100")
     p.add_argument("value", type=int)
-    sub.add_parser("learn", help="teach Lumikey the P1-P5 and OMEN key codes")
+    sub.add_parser("learn", help="detect the macro key code (OMEN and P1-P5 share one)")
     p = sub.add_parser("identify", help="light only these keys/groups (or LED slot numbers)")
     p.add_argument("keys", nargs="+")
     p.add_argument("--seconds", type=float, default=3)

@@ -14,7 +14,7 @@ RGB lighting, effects and macros for the **HP OMEN Sequencer** keyboard on Linux
 - **All 9 onboard effects**: wave, ripple, ghosting, starlight, raindrop, line streak, breathing and colour cycle, with the Galaxy, Volcano, Jungle, Ocean or custom themes, 3 speeds, wave directions and ripple sizes
 - **Layers per zone**, like Light Studio: stack a wave on the letters, a breathing glow on WASD and ripples on top
 - **Per-key painting**, gradients, **effects that react to typing**, **screen sync** and a **music visualizer**
-- **Macros on P1–P5 and the OMEN key**: key combinations, typed text, waits, opening an app, running a command (in the background or in a terminal window), switching profiles and brightness. Record them from your typing, and play once, repeat while held or toggle.
+- **Macros on the OMEN and P1–P5 keys**: key combinations, typed text, waits, opening an app, running a command (in the background or in a terminal window), switching profiles and brightness. Record them from your typing, and play once, repeat while held or toggle. Up to 12 macros, picked by gesture (see [Macros](#macros)).
 - **Profiles** with import and export, and global **brightness**
 - Lighting comes back by itself after **sleep, reboot or unplugging** the keyboard
 - A `lumikey` **command line** tool for scripts and keybindings
@@ -35,7 +35,6 @@ Then:
 
 1. **Unplug and replug the keyboard** (first install only), so the new device permissions apply.
 2. Open **Lumikey** from your app menu, or press the OMEN key.
-3. In **Settings**, press **Learn** next to P1–P5 and the OMEN key, then press that key. Macros need this once.
 
 To update, install the newer `.deb` the same way. To remove it, run `sudo apt remove lumikey`. Your profiles stay in `~/.config/lumikey`.
 
@@ -70,7 +69,19 @@ Snap's sandbox can't open `/dev/hidraw` devices on regular desktop installs, bec
 
 In Layers mode, press **Add layer** and choose an effect. A new layer starts with no keys. Click keys on the keyboard preview (or drag across them), or pick groups such as WASD, Arrows or P1–P5. The top layer is drawn over the ones below it. With the preview focused, the arrow keys move between keys and Space selects one.
 
-**Macros** belong to the current profile. Switch one on, then add steps:
+### Macros
+
+On Linux the OMEN key and P1–P5 all send the **same** signal (F24), so Lumikey can't tell which one you pressed. Until that's solved ([help wanted](https://github.com/spa-raj/lumikey/issues/1)), all six act as one *macro key*, and **how** you press it picks the macro:
+
+| Gesture | Also with Ctrl, Shift or Alt held |
+|---|---|
+| Press | Ctrl + press, Shift + press, Alt + press |
+| Double press | Ctrl + double press, … |
+| Press and hold | Ctrl + press and hold, … |
+
+That's up to 12 macros per profile. A single press with no macro set opens Lumikey (you can turn this off in Settings), and **Settings → Try it** shows which gesture Lumikey recognised.
+
+Press **Add macro** on the Macros page, choose a gesture, then add steps:
 
 | Step | What it does |
 |---|---|
@@ -99,7 +110,7 @@ lumikey profile                              # list profiles
 lumikey profile --use Gaming
 lumikey profile --export Gaming > gaming.json
 lumikey profile --import gaming.json --name "Gaming 2"
-lumikey learn                                # teach it the P1-P5 and OMEN keys
+lumikey learn                                # detect the macro key code (OMEN and P1-P5 share it)
 lumikey identify wasd 69                     # flash keys, groups or LED slot numbers
 lumikey list-keys
 lumikey status
@@ -117,7 +128,7 @@ lumikey status
 | Interactive (reactive) effects | ✅ onboard and layered |
 | Ambient / screen sync | ✅ through the desktop's screen-sharing permission, asked once |
 | Profiles | ✅ local, with import and export |
-| P1–P5 macros with recording and repeat modes | ✅ plus opening apps and running commands |
+| P1–P5 macros with recording and repeat modes | ⚠️ up to 12 macros by gesture, since all six keys send the same signal on Linux ([#1](https://github.com/spa-raj/lumikey/issues/1)). Plus opening apps and running commands |
 | OMEN key opens the app | ✅ |
 | Brightness | ✅ for layers, per-key colours and custom-colour onboard effects. Preset themes play at full brightness because the keyboard's own brightness command isn't known yet |
 | Lighting sync with other HP, Razer or Hue devices; HP account cloud sync | ❌ |
@@ -140,14 +151,15 @@ The udev rule (`/usr/lib/udev/rules.d/70-lumikey.rules`) lets the **logged-in de
 |---|---|
 | "No permission to write /dev/hidrawN" | Unplug and replug the keyboard after installing. Check that `/usr/lib/udev/rules.d/70-lumikey.rules` exists |
 | The app says Lumikey isn't running | Press **Start Lumikey**, or run `systemctl --user restart lumikey` |
-| Macros don't fire | Learn the keys in Settings (or `lumikey learn`), and check the Status section for `/dev/uinput` errors |
+| Macros don't fire | Check **Settings → Try it** while pressing a macro key, and the Status section for `/dev/uinput` errors |
+| Every P key does the same thing | That's the keyboard: all six keys send F24. Use gestures (see [Macros](#macros)), and see [issue #1](https://github.com/spa-raj/lumikey/issues/1) |
 | Screen sync stays dark | The first time, your desktop asks which screen to share. Pick your monitor |
 | A key lights the wrong LED | Run `lumikey identify <slot>` and [report it](https://github.com/spa-raj/lumikey/issues/new?template=key_mapping.yml) |
 | Anything else | `lumikey status` and `journalctl --user -u lumikey -n 50` show what the service sees |
 
 ## Contributing
 
-Bug reports, key-mapping fixes, protocol findings and code are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run Lumikey against a simulated keyboard, how the code is organised and how to send a change.
+Bug reports, key-mapping fixes, protocol findings and code are all welcome. If you have this keyboard and Windows, [issue #1](https://github.com/spa-raj/lumikey/issues/1) needs you. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run Lumikey against a simulated keyboard, how the code is organised and how to send a change.
 
 ## Credits
 

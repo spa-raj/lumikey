@@ -68,11 +68,11 @@ def char_to_key(ch):
 
 
 class VirtualKeyboard:
-    def __init__(self, name=b"Lumikey macros"):
+    def __init__(self, name=b"Lumikey macros", codes=None):
         self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
         fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_SYN)
-        for code in set(KEYS.values()):
+        for code in (codes if codes is not None else set(KEYS.values())):
             fcntl.ioctl(self.fd, UI_SET_KEYBIT, code)
         setup = struct.pack("HHHH80sI", 0x03, 0x1209, 0x4C4B, 1, name[:79], 0)
         fcntl.ioctl(self.fd, UI_DEV_SETUP, setup)

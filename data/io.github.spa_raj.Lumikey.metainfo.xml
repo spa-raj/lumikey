@@ -30,6 +30,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.0" date="2026-12-20">
+      <description><p>Macros are chosen by gesture (press, double press, hold, with Ctrl, Shift or Alt), because the OMEN and P1–P5 keys all send the same signal. Existing macros move to gestures automatically.</p></description>
+    </release>
     <release version="0.2.3" date="2026-12-20">
       <description><p>New icon. Clicking a key on a whole-keyboard layer selects just that key. The app offers a restart after an update.</p></description>
     </release>

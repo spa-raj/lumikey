@@ -34,6 +34,9 @@ class KeyReader:
     def stop(self):
         self._stop.set()
 
+    def grabbed(self):
+        return {node for node, g in list(self.fds.values()) if g}
+
     def _sync(self):
         want = set(self.nodes_fn())
         grab = self.grab_fn()

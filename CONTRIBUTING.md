@@ -6,7 +6,7 @@ Thanks for helping. Lumikey is small, has no dependencies beyond Python and the 
 
 - **Report a bug** with the [bug report form](https://github.com/spa-raj/lumikey/issues/new?template=bug_report.yml). Include the output of `lumikey status`.
 - **Fix a key mapping.** If a key lights the wrong LED, use the [key mapping form](https://github.com/spa-raj/lumikey/issues/new?template=key_mapping.yml) or send a pull request (see [Key mappings](#key-mappings)).
-- **Decode more of the protocol.** The keyboard's brightness command and onboard memory are still unknown. USB captures from OMEN Gaming Hub on Windows help a lot (see [Protocol research](#protocol-research)).
+- **Decode more of the protocol.** How the keyboard reports *which* macro key was pressed, its brightness command and its onboard memory are still unknown. USB captures from OMEN Gaming Hub on Windows help a lot. See [issue #1](https://github.com/spa-raj/lumikey/issues/1) and [Protocol research](#protocol-research).
 - **Write code**: new layer effects, other keyboard layouts (ISO, other regions), translations, packaging for other distributions.
 - **Improve the docs.**
 
@@ -59,6 +59,7 @@ systemctl --user start lumikey               # when you're done
 | `lumikey/effects.py` | Layer effects. Each one returns `{key: (r, g, b)}` for its keys |
 | `lumikey/engine.py` | Stacks layers, drives the keyboard, recovers after sleep and unplugging |
 | `lumikey/daemon.py` | The service and its local JSON API |
+| `lumikey/gestures.py` | Turns presses of the shared macro key into press / double / hold gestures |
 | `lumikey/macros.py`, `uinput.py`, `inputdev.py` | Macros, the virtual keyboard and reading key presses |
 | `lumikey/audio.py`, `screen.py` | Music visualizer and screen sync sources |
 | `lumikey/gui/` | The GTK 4 / libadwaita app (`stage.py` draws the keyboard preview) |
@@ -100,7 +101,9 @@ The best source is a USB capture of OMEN Gaming Hub talking to the keyboard on W
 3. Change **one** setting in Gaming Hub, for example brightness from 100% to 50%. Note the time.
 4. Save the capture as `.pcapng` and attach it to an issue, saying exactly what you changed and when.
 
-Packets go to interface 2, endpoint `0x04`, 64 bytes each. [docs/PROTOCOL.md](docs/PROTOCOL.md) lists what's known.
+Packets go to interface 2, endpoint `0x04`, 64 bytes each. [docs/PROTOCOL.md](docs/PROTOCOL.md) lists what's known. The full step-by-step capture plan is in [issue #1](https://github.com/spa-raj/lumikey/issues/1).
+
+On Linux, `tools/listen_scan.py` shows the scan codes sent with the macro key, `tools/listen_raw.py` shows raw reports arriving together with it, and `tools/listen_vendor.py` shows reports on the lighting interface. None of them log ordinary typing.
 
 ## Sending a change
 
