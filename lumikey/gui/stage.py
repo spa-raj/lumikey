@@ -101,7 +101,7 @@ class Stage(Gtk.Widget):
     }
 
     def __init__(self):
-        super().__init__()
+        super().__init__(accessible_role=Gtk.AccessibleRole.IMG)
         self.colors = {}          # key -> (r, g, b) 0..255
         self.selected = set()
         self.hover = None
@@ -128,6 +128,18 @@ class Stage(Gtk.Widget):
         self.set_tooltip_text("")
         self.connect("query-tooltip", self._on_tooltip)
         self.set_has_tooltip(True)
+
+        # keyboard access: arrows move between keys, Space/Enter selects
+        self.set_focusable(True)
+        self.update_property([Gtk.AccessibleProperty.LABEL],
+                             ["Keyboard preview. Use the arrow keys to move between keys and Space to select."])
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_keynav)
+        self.add_controller(keys)
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda *_: self._set_hover(self.hover or "esc"))
+        focus.connect("leave", lambda *_: self._set_hover(None))
+        self.add_controller(focus)
 
     # -- data -----------------------------------------------------------------
     def set_colors(self, colors):
@@ -193,6 +205,31 @@ class Stage(Gtk.Widget):
         if k != self.hover:
             self.hover = k
             self.queue_draw()
+
+    def _on_keynav(self, ctl, keyval, keycode, state):
+        name = Gdk.keyval_name(keyval) or ""
+        if name in ("space", "Return", "KP_Enter") and self.hover:
+            self.emit("key-pressed", self.hover, 1, bool(state & Gdk.ModifierType.SHIFT_MASK))
+            return True
+        moves = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}
+        if name not in moves:
+            return False
+        cur = self.hover or "esc"
+        cx, cy = layout.GEOMETRY[cur]
+        dx, dy = moves[name]
+        best, bd = None, None
+        for k in RECTS:
+            x, y = layout.GEOMETRY[k]
+            ax, ay = x - cx, y - cy
+            if ax * dx + ay * dy <= 0.2:
+                continue
+            d = (ax * dx + ay * dy) + 2.5 * abs(ax * dy - ay * dx)
+            if bd is None or d < bd:
+                best, bd = k, d
+        if best:
+            self._set_hover(best)
+            self.update_property([Gtk.AccessibleProperty.DESCRIPTION], [f"Key {best}"])
+        return True
 
     def _on_tooltip(self, widget, x, y, keyboard, tooltip):
         k = self.key_at(x, y)
@@ -263,7 +300,7 @@ class Stage(Gtk.Widget):
             # legend, shining through in the LED colour
             text = label(k)
             if text:
-                size = fs if len(text) <= 2 else fs * 0.78
+                size = max(9.0, fs if len(text) <= 2 else fs * 0.78)
                 lay = self._layout(text, size)
                 _ink, logical = lay.get_pixel_extents()
                 if len(text) <= 2 and kw <= 1.25:
@@ -273,9 +310,9 @@ class Stage(Gtk.Widget):
                     lx = x + inset + 0.07 * s
                     ly = y + inset + 0.02 * s
                 mix = 0.35 + 0.65 * lit
-                col = _rgba(min(1, 0.62 + (r - 0.62) * 0.55 * mix + 0.38 * lit),
-                            min(1, 0.64 + (g - 0.64) * 0.55 * mix + 0.36 * lit),
-                            min(1, 0.68 + (b - 0.68) * 0.55 * mix + 0.32 * lit), 0.92)
+                col = _rgba(min(1, 0.74 + (r - 0.74) * 0.55 * mix + 0.26 * lit),
+                            min(1, 0.76 + (g - 0.76) * 0.55 * mix + 0.24 * lit),
+                            min(1, 0.80 + (b - 0.80) * 0.55 * mix + 0.20 * lit))
                 snap.save()
                 snap.translate(Graphene.Point().init(lx, ly))
                 snap.append_layout(lay, col)

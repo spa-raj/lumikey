@@ -32,6 +32,15 @@ PARAM_NAMES = {"color": "Colour", "colors": "Colours", "theme": "Palette", "spee
                "density": "Density", "fade": "Fade time", "spread": "Spread", "size": "Size",
                "angle": "Angle", "sensitivity": "Sensitivity", "style": "Style",
                "saturation": "Saturation", "smoothing": "Smoothing", "mode": "Area"}
+EFFECT_HELP = {
+    "static": "One colour on every chosen key.", "perkey": "Paint keys one by one.",
+    "gradient": "A still blend from one colour to the next.", "breathing": "Fades in and out.",
+    "color_cycle": "All keys change colour together.", "wave": "Colours roll across the keys.",
+    "starlight": "Random keys twinkle.", "raindrop": "Drops fall down the columns.",
+    "reactive": "Keys light up when you press them, then fade.", "ripple": "Rings spread from each key you press.",
+    "line_streak": "A streak shoots along the row you type on.",
+    "audio": "Columns bounce to what's playing.", "ambient": "Keys match the colours on your screen.",
+}
 TRIGGERS = ["p1", "p2", "p3", "p4", "p5", "omen"]
 ACTION_NAMES = {"combo": "Key combination", "text": "Type text", "key": "Single key", "delay": "Wait",
                 "command": "Run command", "profile": "Switch profile", "brightness": "Set brightness"}
@@ -76,6 +85,7 @@ def color_button(hexstr, on_change, tooltip=None):
     b.set_valign(Gtk.Align.CENTER)
     if tooltip:
         b.set_tooltip_text(tooltip)
+    b.update_property([Gtk.AccessibleProperty.LABEL], [tooltip or "Choose colour"])
     b.connect("notify::rgba", lambda w, _: on_change(to_hex(w.get_rgba())))
     return b
 
@@ -84,6 +94,7 @@ def icon_button(icon, tooltip, cb, flat=True):
     b = Gtk.Button(icon_name=icon, tooltip_text=tooltip, valign=Gtk.Align.CENTER)
     if flat:
         b.add_css_class("flat")
+    b.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
     b.connect("clicked", lambda *_: cb())
     return b
 
@@ -158,8 +169,8 @@ class Window(Adw.ApplicationWindow):
         off = Adw.ToolbarView()
         off.add_top_bar(Adw.HeaderBar())
         page = Adw.StatusPage(icon_name="input-keyboard-symbolic", title="Lumikey isn't running",
-                              description="The background service controls the keyboard. Start it to change your lighting.")
-        btn = Gtk.Button(label="Start service", halign=Gtk.Align.CENTER)
+                              description="Lumikey's background service talks to the keyboard. Start it to change your lighting.")
+        btn = Gtk.Button(label="Start Lumikey", halign=Gtk.Align.CENTER)
         btn.add_css_class("pill")
         btn.add_css_class("suggested-action")
         btn.connect("clicked", self._start_service)
@@ -234,7 +245,9 @@ class Window(Adw.ApplicationWindow):
         capbox.append(self.hint_label)
         frame.append(capbox)
         clamp = Adw.Clamp(maximum_size=1400, child=frame)
-        content.append(clamp)
+        self.stage_reveal = Gtk.Revealer(child=clamp, reveal_child=True,
+                                         transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        content.append(self.stage_reveal)
 
         self.light_page = Adw.PreferencesPage()
         self.macro_page = Adw.PreferencesPage()
@@ -243,6 +256,8 @@ class Window(Adw.ApplicationWindow):
         self.stack.add_titled_with_icon(self.macro_page, "macros", "Macros", "input-keyboard-symbolic")
         self.stack.add_titled_with_icon(self.settings_page, "settings", "Settings", "emblem-system-symbolic")
         self.stack.set_vexpand(True)
+        self.stack.connect("notify::visible-child-name", lambda st, _: self.stage_reveal.set_reveal_child(
+            st.get_visible_child_name() != "settings"))
         content.append(self.stack)
         tv.set_content(content)
 
@@ -308,7 +323,7 @@ class Window(Adw.ApplicationWindow):
             body = copy.deepcopy(self.P)
             self.S["config"]["profiles"][name] = copy.deepcopy(body)
             self.api.call("PUT", "/api/profiles/" + GLib.uri_escape_string(name, None, False), body,
-                          fail=lambda e: self.toast(f"Not saved: {e}"))
+                          fail=lambda e: self.toast(f"Couldn’t save: {e}"))
             return False
         self._save_src = GLib.timeout_add(200, go)
 
@@ -409,12 +424,12 @@ class Window(Adw.ApplicationWindow):
         self.api.call("POST", "/api/active", {"name": name}, done=lambda _: self.refresh(full=True),
                       fail=self.toast)
 
-    def _ask_name(self, heading, initial, cb):
+    def _ask_name(self, heading, initial, cb, action="Save"):
         dlg = Adw.AlertDialog(heading=heading)
         entry = Gtk.Entry(text=initial or "", activates_default=True)
         dlg.set_extra_child(entry)
         dlg.add_response("cancel", "Cancel")
-        dlg.add_response("ok", "Save")
+        dlg.add_response("ok", action)
         dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
         dlg.set_default_response("ok")
         dlg.connect("response", lambda d, r: cb(entry.get_text().strip()) if r == "ok" and entry.get_text().strip() else None)
@@ -428,25 +443,26 @@ class Window(Adw.ApplicationWindow):
                       done=lambda _: self._switch_profile(name), fail=self.toast)
 
     def _new_profile(self):
-        self._ask_name("New profile", "", lambda n: self._put_and_switch(n, {
+        self._ask_name("New profile", "", action="Create", cb=lambda n: self._put_and_switch(n, {
             "mode": "layers", "layers": [{"name": "Base", "effect": "static", "keys": ["all"],
                                           "params": {"color": "#e60012"}}], "macros": {}}))
 
     def _dup_profile(self):
         self._ask_name("Duplicate profile", self.S["config"]["active"] + " copy",
-                       lambda n: self._put_and_switch(n, copy.deepcopy(self.P)))
+                       lambda n: self._put_and_switch(n, copy.deepcopy(self.P)), action="Duplicate")
 
     def _rename_profile(self):
         old = self.S["config"]["active"]
         q = GLib.uri_escape_string(old, None, False)
         self._ask_name("Rename profile", old, lambda n: self.api.call(
-            "POST", f"/api/profiles/{q}/rename", {"to": n}, done=lambda _: self.refresh(full=True), fail=self.toast))
+            "POST", f"/api/profiles/{q}/rename", {"to": n}, done=lambda _: self.refresh(full=True), fail=self.toast),
+            action="Rename")
 
     def _delete_profile(self):
         name = self.S["config"]["active"]
-        dlg = Adw.AlertDialog(heading="Delete profile?", body=f"“{name}” and its macros will be removed.")
-        dlg.add_response("cancel", "Cancel")
-        dlg.add_response("delete", "Delete")
+        dlg = Adw.AlertDialog(heading=f"Delete “{name}”?", body="Its lighting and macros will be removed. This can’t be undone.")
+        dlg.add_response("cancel", "Keep profile")
+        dlg.add_response("delete", "Delete profile")
         dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
         q = GLib.uri_escape_string(name, None, False)
         dlg.connect("response", lambda d, r: r == "delete" and self.api.call(
@@ -623,7 +639,7 @@ class Window(Adw.ApplicationWindow):
                 def ch(v, i=i):
                     cols[i] = v
                     self.save()
-                box.append(color_button(c, ch))
+                box.append(color_button(c, ch, f"Colour {i + 1}"))
             add = icon_button("list-add-symbolic", "Add colour", lambda: (cols.append("#ffffff"), self.save(), redraw()))
             rem = icon_button("list-remove-symbolic", "Remove colour", lambda: (cols.pop(), self.save(), redraw()))
             add.set_sensitive(len(cols) < hi)
@@ -638,8 +654,8 @@ class Window(Adw.ApplicationWindow):
         layers = self.P["layers"]
         g = self._add_group(page, Adw.PreferencesGroup(
             title="Layers", description="The top layer is drawn over the ones below it. Open a layer, then click keys above to choose where it shows."))
-        add = Gtk.MenuButton(icon_name="list-add-symbolic", tooltip_text="Add layer", valign=Gtk.Align.CENTER)
-        add.add_css_class("flat")
+        add = Gtk.MenuButton(valign=Gtk.Align.CENTER, tooltip_text="Add a layer")
+        add.set_child(Adw.ButtonContent(icon_name="list-add-symbolic", label="Add layer"))
         menu = Gio.Menu()
         sections = [("Still", ["static", "perkey", "gradient"]),
                     ("Animated", ["wave", "color_cycle", "breathing", "starlight", "raindrop"]),
@@ -658,7 +674,8 @@ class Window(Adw.ApplicationWindow):
         g.set_header_suffix(add)
 
         if not layers:
-            g.add(Adw.ActionRow(title="No layers yet", subtitle="Use + to add a solid colour, a wave, ripples and more."))
+            g.add(Adw.ActionRow(title="No layers yet",
+                                subtitle="Add a layer to light your keys: a solid colour, a wave, ripples and more."))
         for i in reversed(range(len(layers))):
             g.add(self._layer_row(i))
 
@@ -710,11 +727,6 @@ class Window(Adw.ApplicationWindow):
         more.set_popover(pop)
         row.add_suffix(more)
 
-        name = Adw.EntryRow(title="Name", text=L.get("name", ""))
-        name.connect("changed", lambda e: (L.__setitem__("name", e.get_text()), row.set_title(
-            GLib.markup_escape_text(e.get_text() or f"Layer {i + 1}")), self.save()))
-        row.add_row(name)
-
         kinds = list(self.S["effects"])
 
         def set_effect(k):
@@ -725,12 +737,16 @@ class Window(Adw.ApplicationWindow):
             self.save()
             GLib.idle_add(lambda: (self.rebuild_all(), False)[1])
         row.add_row(combo_row("Effect", kinds, L["effect"], set_effect, EFFECT_NAMES,
-                              subtitle=fx.get("doc")))
+                              subtitle=EFFECT_HELP.get(L["effect"])))
         row.add_row(self._zones_row(L, row))
         for pname, spec in fx["params"].items():
             r = self._param_row(L, pname, spec)
             if r:
                 row.add_row(r)
+        name = Adw.EntryRow(title="Layer name", text=L.get("name", ""))
+        name.connect("changed", lambda e: (L.__setitem__("name", e.get_text()), row.set_title(
+            GLib.markup_escape_text(e.get_text() or f"Layer {i + 1}")), self.save()))
+        row.add_row(name)
         if "screen" in fx["needs"]:
             err = self.S["sources"].get("screen_error")
             row.add_row(Adw.ActionRow(title="Screen permission",
@@ -762,9 +778,16 @@ class Window(Adw.ApplicationWindow):
     def _sync_selection(self):
         L = self._layer()
         if L:
-            self.stage.set_selected(expand(L.get("keys")))
-            self.hint_label.set_label("Shift+click or right-click a key to paint it out" if L["effect"] == "perkey"
-                                      else f"Click keys to add or remove them from “{L.get('name') or 'this layer'}”")
+            keys = expand(L.get("keys"))
+            whole = len(keys) == len(SEQ.KEYS) and L["effect"] != "perkey"
+            self.stage.set_selected([] if whole else keys)
+            if L["effect"] == "perkey":
+                hint = "Click or drag to paint. Shift+click or right-click to erase."
+            elif whole:
+                hint = f"“{L.get('name') or 'This layer'}” covers the whole keyboard. Click a key to remove it."
+            else:
+                hint = f"Click keys to add or remove them from “{L.get('name') or 'this layer'}”"
+            self.hint_label.set_label(hint)
         else:
             self.stage.set_selected([])
             self.hint_label.set_label("Open a layer to edit its keys" if self.P.get("mode") != "hardware" else "")
@@ -1171,7 +1194,7 @@ class Window(Adw.ApplicationWindow):
         codes = cfg.get("pkey_codes") or {}
         for trig in TRIGGERS:
             c = codes.get(trig)
-            sub = f"Key code {c['code'] if isinstance(c, dict) else c}" if c else "Not learned yet"
+            sub = f"Learned (key code {c['code'] if isinstance(c, dict) else c})" if c else "Not learned yet"
             row = Adw.ActionRow(title="OMEN key" if trig == "omen" else trig.upper(), subtitle=sub)
             b = Gtk.Button(label="Learn", valign=Gtk.Align.CENTER)
             b.connect("clicked", self._learn, trig, row)
@@ -1233,7 +1256,7 @@ class Window(Adw.ApplicationWindow):
                     self.api.call("POST", "/api/capture/stop")
                     btn.set_sensitive(True)
                     btn.set_label("Learn")
-                    self.toast("No key press seen. Try again.")
+                    self.toast("No key press came through in 10 seconds. Press Learn and try again.")
                 else:
                     GLib.timeout_add(150, poll)
             self.api.call("GET", "/api/state", done=got, fail=self.toast)

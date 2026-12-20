@@ -10,7 +10,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Graphene, Gtk  # noqa: E402
 
 from lumikey.gui.window import Window  # noqa: E402
 
@@ -46,10 +46,18 @@ class App(Adw.Application):
 
     def shoot(self):
         w, h = self.win.get_width(), self.win.get_height()
-        paintable = Gtk.WidgetPaintable(widget=self.win.get_content())
-        snap = Gtk.Snapshot()
-        paintable.snapshot(snap, w, h)
-        node = snap.to_node()
+        node = None
+        for widget in (self.win, self.win.get_content()):
+            snap = Gtk.Snapshot()
+            if widget is not self.win:  # content alone has no window background
+                dark = Adw.StyleManager.get_default().get_dark()
+                c = Gdk.RGBA()
+                c.parse("#222226" if dark else "#fafafb")
+                snap.append_color(c, Graphene.Rect().init(0, 0, w, h))
+            Gtk.WidgetPaintable(widget=widget).snapshot(snap, w, h)
+            node = snap.to_node()
+            if node is not None:
+                break
         if node is None:
             self.tries += 1
             if self.tries > 20:
