@@ -94,22 +94,36 @@ DEFAULT = {
 }
 
 
+MACRO_KEYS = ("p1", "p2", "p3", "p4", "p5", "omen")
+# 0.3.0 picked macros by gesture, before the per-key query was known.
+_GESTURE_TO_KEY = {"press": "p1", "double": "p2", "hold": "p3",
+                   "ctrl+press": "p4", "shift+press": "p5", "alt+press": "omen"}
+
+
 def _migrate(data):
-    """Older versions keyed macros by p1..p5/omen and learned per-key codes."""
-    from .gestures import LEGACY
+    """Move 0.3.0's gesture macros back onto the keys they came from."""
     for prof in data.get("profiles", {}).values():
         macros = prof.get("macros") or {}
-        if any(k in LEGACY for k in macros):
-            new = {}
-            for k, v in macros.items():
-                new.setdefault(LEGACY.get(k, k), v)
-            prof["macros"] = new
-    old = data.pop("pkey_codes", None) or {}
-    data.pop("grab_nodes", None)
-    for spec in old.values():
-        if isinstance(spec, dict) and spec.get("code"):
-            data["macro_key"] = {"code": spec["code"], "node_name": None}
-            break
+        if all(k in MACRO_KEYS for k in macros):
+            continue
+        new = {k: v for k, v in macros.items() if k in MACRO_KEYS}
+        extra = []
+        for k, v in macros.items():
+            if k in MACRO_KEYS:
+                continue
+            key = _GESTURE_TO_KEY.get(k)
+            if key and key not in new:
+                new[key] = v
+            else:
+                extra.append(v)
+        for v in extra:                       # other gestures take any key that's still free
+            free = [k for k in MACRO_KEYS if k not in new]
+            if not free:
+                break
+            new[free[0]] = v
+        prof["macros"] = new
+    for old in ("pkey_codes", "grab_nodes"):
+        data.pop(old, None)
 
 
 class Config:

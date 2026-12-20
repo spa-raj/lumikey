@@ -31,6 +31,11 @@ class FakeKeyboard:
     def set_effect(self, effect, **kw):
         self.effects.append((effect, kw))
 
+    next_key = None
+
+    def read_macro_key(self):
+        return self.next_key
+
     def close(self):
         pass
 
@@ -100,22 +105,29 @@ class Api(unittest.TestCase):
         self.assertEqual(self.req("PUT", "/api/profiles/Bad", {"layers": [{"effect": "nope"}]})[0], 400)
         self.assertEqual(self.req("PUT", "/api/profiles/Bad", {"macros": {"q": {"actions": []}}})[0], 400)
 
-    def test_macro_key_gestures(self):
+    def test_macro_keys_are_told_apart(self):
         prof = self.app.cfg.data["profiles"][self.app.cfg.data["active"]]
-        prof["macros"] = {"press": {"actions": [{"type": "combo", "keys": "ctrl+c"}]},
-                          "ctrl+press": {"actions": [{"type": "combo", "keys": "ctrl+v"}]}}
-        with mock.patch.object(self.app.macros, "run_action") as run:
+        prof["macros"] = {"p2": {"actions": [{"type": "combo", "keys": "ctrl+c"}]},
+                          "p5": {"actions": [{"type": "combo", "keys": "ctrl+v"}]}}
+        with mock.patch.object(self.app.macros, "run_action") as run, \
+                mock.patch.object(self.app, "open_ui") as open_ui:
+            for key, expect in (("p2", "ctrl+c"), ("p5", "ctrl+v")):
+                self.kb.next_key = key
+                self.app._on_key(194, 1, "/dev/input/event99")
+                self.app._on_key(194, 0, "/dev/input/event99")
+                time.sleep(0.2)
+                run.assert_called_with({"type": "combo", "keys": expect})
+            run.reset_mock()
+            self.kb.next_key = "omen"            # no macro: opens the app
             self.app._on_key(194, 1, "/dev/input/event99")
             self.app._on_key(194, 0, "/dev/input/event99")
             time.sleep(0.2)
-            run.assert_called_with({"type": "combo", "keys": "ctrl+c"})
-            self.app._on_key(29, 1, "/dev/input/event98")       # hold Ctrl
+            open_ui.assert_called_once()
+            self.kb.next_key = None              # keyboard didn't answer: nothing runs
             self.app._on_key(194, 1, "/dev/input/event99")
-            self.app._on_key(194, 0, "/dev/input/event99")
-            self.app._on_key(29, 0, "/dev/input/event98")
             time.sleep(0.2)
-            run.assert_called_with({"type": "combo", "keys": "ctrl+v"})
-        self.assertEqual(self.app.last_gesture[0], "ctrl+press")
+            run.assert_not_called()
+        self.assertEqual(json.loads(self.req("GET", "/api/state")[1])["last_macro_key"]["label"], "Not recognised")
 
 
 if __name__ == "__main__":

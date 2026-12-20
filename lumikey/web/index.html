@@ -106,19 +106,19 @@ code{background:var(--panel2);padding:1px 5px;border-radius:4px}
   </section>
 
   <section class="tab" id="tab-macros">
-    <div class="muted">Macros run when you press OMEN or P1–P5. All six send the same signal, so each macro is tied to a gesture. Macros belong to the current profile.</div>
+    <div class="muted">Macros run when you press P1–P5 or the OMEN key. They belong to the current profile.</div>
     <div class="grid2" id="macros"></div>
   </section>
 
   <section class="tab" id="tab-settings">
     <div class="card">
       <b>Macro keys</b>
-      <div class="muted">OMEN and P1–P5 all send the same key, so macros are picked by gesture: press, double press or hold, optionally with Ctrl, Shift or Alt.</div>
+      <div class="muted">Lumikey asks the keyboard which macro key you pressed.</div>
       <div id="pkeys"></div>
 
     </div>
     <div class="card">
-      <div class="row"><label>Single press</label><label style="min-width:0"><input type="checkbox" id="omenopen"> a single press opens Lumikey (when Press has no macro)</label></div>
+      <div class="row"><label>OMEN key</label><label style="min-width:0"><input type="checkbox" id="omenopen"> opens Lumikey (unless it has a macro)</label></div>
       <div class="row"><label>Frame rate</label><input type="number" id="fps" min="5" max="60" style="width:80px"> <span class="muted">frames per second for animated layers</span></div>
     </div>
     <div class="card"><b>Status</b><pre id="status" class="muted" style="white-space:pre-wrap"></pre></div>
@@ -456,9 +456,8 @@ function renderMacros() {
 // ---------------- settings ----------------
 function renderPkeys() {
   const box = $("#pkeys"); box.innerHTML = "";
-  const mk = S.config.macro_key || {code: 194};
-  box.append(el("div", {class: "row"}, el("label", {}, "Key code"), el("span", {class: "muted"}, String(mk.code) + (mk.code === 194 ? " (F24)" : ""))));
-  if (S.last_gesture) box.append(el("div", {class: "row"}, el("label", {}, "Last"), el("span", {class: "muted"}, S.last_gesture.label)));
+  const last = S.last_macro_key;
+  box.append(el("div", {class: "row"}, el("label", {}, "Last pressed"), el("span", {class: "muted"}, last ? last.label : "Press P1–P5 or the OMEN key")));
 }
 $("#omenopen").onchange = e => api("POST", "/api/settings", {omen_key_opens_app: e.target.checked});
 $("#fps").onchange = e => api("POST", "/api/settings", {fps: Math.max(5, Math.min(60, +e.target.value || 30))});

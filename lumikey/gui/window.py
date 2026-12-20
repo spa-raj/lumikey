@@ -41,8 +41,8 @@ EFFECT_HELP = {
     "line_streak": "A streak shoots along the row you type on.",
     "audio": "Columns bounce to what's playing.", "ambient": "Keys match the colours on your screen.",
 }
-from ..gestures import LABELS as TRIGGER_LABELS  # noqa: E402
-from ..gestures import TRIGGERS  # noqa: E402
+TRIGGERS = ["p1", "p2", "p3", "p4", "p5", "omen"]
+TRIGGER_LABELS = {"p1": "P1", "p2": "P2", "p3": "P3", "p4": "P4", "p5": "P5", "omen": "OMEN key"}
 ACTION_NAMES = {"combo": "Key combination", "text": "Type text", "key": "Single key", "delay": "Wait",
                 "app": "Open app", "command": "Run command", "profile": "Switch profile",
                 "brightness": "Set brightness"}
@@ -1058,43 +1058,12 @@ class Window(Adw.ApplicationWindow):
     def _build_macros(self):
         page = self.macro_page
         self._clear_page(page)
-        macros = self.P["macros"]
         g = self._add_group(page, Adw.PreferencesGroup(
             title="Macros",
-            description="Your keyboard's OMEN and P1–P5 keys all send the same signal, so Lumikey tells "
-                        "macros apart by how you press any of them: once, twice, or held down, optionally "
-                        "with Ctrl, Shift or Alt."))
+            description="Choose what P1–P5 and the OMEN key do in this profile. Switch a key on to edit its steps."))
         self._macro_list = g
-        free = [t for t in TRIGGERS if t not in macros]
-        add = Gtk.MenuButton(valign=Gtk.Align.CENTER, tooltip_text="Add a macro", sensitive=bool(free))
-        add.set_child(Adw.ButtonContent(icon_name="list-add-symbolic", label="Add macro"))
-        menu = Gio.Menu()
-        for mod in ("", "ctrl", "shift", "alt"):
-            sec = Gio.Menu()
-            for t in TRIGGERS:
-                if t.startswith(mod + "+") if mod else "+" not in t:
-                    if t in free:
-                        sec.append(TRIGGER_LABELS[t], f"win.addmacro::{t}")
-            if sec.get_n_items():
-                menu.append_section(None, sec)
-        add.set_menu_model(menu)
-        if not self.lookup_action("addmacro"):
-            act = Gio.SimpleAction.new("addmacro", GLib.VariantType.new("s"))
-            act.connect("activate", lambda a, v: self._add_macro(v.get_string()))
-            self.add_action(act)
-        g.set_header_suffix(add)
-        used = [t for t in TRIGGERS if t in macros]
-        if not used:
-            g.add(Adw.ActionRow(title="No macros yet",
-                                subtitle="Add one to open an app, run a command or type text when you press a macro key."))
-        for trig in used:
+        for trig in TRIGGERS:
             self._macro_group(page, trig)
-
-    def _add_macro(self, trig):
-        self.P["macros"][trig] = {"mode": "once", "actions": []}
-        self._open_macro = trig
-        self.save()
-        self.rebuild_all()
 
     def _macro_summary(self, m):
         if not m:
@@ -1125,6 +1094,8 @@ class Window(Adw.ApplicationWindow):
         on = bool(m) and not m.get("disabled")
         row = Adw.ExpanderRow(title=title, subtitle=GLib.markup_escape_text(self._macro_summary(m)),
                               show_enable_switch=True, enable_expansion=on)
+        if trig == "omen" and not on and self.S["config"].get("omen_key_opens_app", True):
+            row.set_subtitle("Opens Lumikey")
         row.set_expanded(on and getattr(self, "_open_macro", None) == trig)
 
         def toggle(r, _):
@@ -1295,22 +1266,14 @@ class Window(Adw.ApplicationWindow):
         page = self.settings_page
         self._clear_page(page)
         cfg = self.S["config"]
-        g = self._add_group(page, Adw.PreferencesGroup(
-            title="Macro keys",
-            description="OMEN and P1–P5 all send the same key code, so Lumikey listens for that one code."))
-        mk = cfg.get("macro_key") or {}
-        row = Adw.ActionRow(title="Macro key code",
-                            subtitle=f"{mk.get('code', 194)}" + (" (F24)" if mk.get("code", 194) == 194 else ""))
-        b = Gtk.Button(label="Detect", valign=Gtk.Align.CENTER, tooltip_text="Press Detect, then any macro key")
-        b.connect("clicked", self._learn, row)
-        row.add_suffix(b)
-        g.add(row)
-        self.gesture_row = Adw.ActionRow(title="Try it", subtitle="Press a macro key to see which gesture Lumikey recognises")
+        g = self._add_group(page, Adw.PreferencesGroup(title="Macro keys"))
+        self.gesture_row = Adw.ActionRow(title="Try it",
+                                         subtitle="Press P1–P5 or the OMEN key to see which one Lumikey recognises")
         g.add(self.gesture_row)
         self._update_gesture_row()
 
         g2 = self._add_group(page, Adw.PreferencesGroup(title="Behaviour"))
-        omen = Adw.SwitchRow(title="A single press opens Lumikey", subtitle="When the Press gesture has no macro",
+        omen = Adw.SwitchRow(title="OMEN key opens Lumikey", subtitle="Unless the OMEN key has a macro",
                              active=bool(cfg.get("omen_key_opens_app", True)))
         omen.connect("notify::active", lambda r, _: self._rebuilding or self.api.call(
             "POST", "/api/settings", {"omen_key_opens_app": r.get_active()}, fail=self.toast))
@@ -1347,30 +1310,7 @@ class Window(Adw.ApplicationWindow):
 
     def _update_gesture_row(self):
         row = getattr(self, "gesture_row", None)
-        lg = self.S.get("last_gesture") if self.S else None
-        if row and lg and lg["ago"] < 30:
-            row.set_subtitle(f"Last recognised: {lg['label']}")
-
-    def _learn(self, btn, row):
-        btn.set_sensitive(False)
-        btn.set_label("Press a macro key…")
-        t0 = time.monotonic()
-
-        def poll():
-            def got(st):
-                ev = st["capture"]["events"]
-                if ev:
-                    self.api.call("POST", "/api/capture/stop")
-                    self.api.call("POST", "/api/settings", {"macro_key": {"code": ev[0]["code"], "node_name": None}},
-                                  done=lambda _: (self.toast("Macro key saved"), self.refresh(full=True)),
-                                  fail=self.toast)
-                elif time.monotonic() - t0 > 10:
-                    self.api.call("POST", "/api/capture/stop")
-                    btn.set_sensitive(True)
-                    btn.set_label("Detect")
-                    self.toast("No key press came through in 10 seconds. Press Detect and try again.")
-                else:
-                    GLib.timeout_add(150, poll)
-            self.api.call("GET", "/api/state", done=got, fail=self.toast)
-            return False
-        self.api.call("POST", "/api/capture/start", {"mode": "learn"}, done=lambda _: poll(), fail=self.toast)
+        last = self.S.get("last_macro_key") if self.S else None
+        if row and last and last["ago"] < 30:
+            row.set_subtitle(f"Last pressed: {last['label']}" if last["key"] else
+                             "A macro key was pressed, but the keyboard didn't say which one")

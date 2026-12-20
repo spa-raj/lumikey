@@ -13,6 +13,7 @@ embedded in the control panel page that this server hands out.
 import collections
 import json
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -32,9 +33,6 @@ from .audio import AudioSource
 from .config import CONFIG_DIR, GROUPS, Config
 from .devices import sequencer as SEQ
 from .engine import Engine
-from .gestures import LABELS as GESTURE_LABELS
-from .gestures import TRIGGERS as GESTURE_TRIGGERS
-from .gestures import GestureDetector, Modifiers, MACRO_KEY_CODE
 from .inputdev import KeyReader
 from .macros import MacroPlayer
 from .screen import ScreenSource
@@ -43,7 +41,9 @@ DEFAULT_PORT = 47271
 TOKEN_FILE = os.path.join(CONFIG_DIR, "token")
 PORT_FILE = os.path.join(CONFIG_DIR, "port")
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
-PKEYS = tuple(GESTURE_TRIGGERS)
+PKEYS = SEQ.MACRO_KEYS
+KEY_LABELS = {"p1": "P1", "p2": "P2", "p3": "P3", "p4": "P4", "p5": "P5", "omen": "OMEN key"}
+MACRO_KEY_CODE = 194   # KEY_F24: what OMEN and P1-P5 all send
 
 
 def log(msg):
@@ -64,9 +64,9 @@ class App:
         self.capture_mode = None
         self._capture_t = 0.0
         self.recent = collections.deque(maxlen=40)
-        self.mods = Modifiers()
-        self.last_gesture = None
-        self.gestures = GestureDetector(self._fire, self._wanted)
+        self.last_macro_key = None
+        self._macro_events = queue.Queue()
+        threading.Thread(target=self._macro_worker, name="lumikey-macro-keys", daemon=True).start()
         self.reader = KeyReader(self._input_nodes, self._on_key, grab_fn=self._grab_nodes)
 
     # ---- input ---------------------------------------------------------------
@@ -84,35 +84,44 @@ class App:
         want, node_name = self._macro_key()
         return code == want and (not node_name or node_name == _node_name(node))
 
-    def _wanted(self, trigger):
-        m = self.cfg.active_profile.get("macros", {}).get(trigger)
-        if trigger == "press" and self.cfg.data.get("omen_key_opens_app", True):
-            return True
-        return bool(m) and not m.get("disabled")
-
-    def _fire(self, trigger, pressed):
-        self.last_gesture = (trigger, time.time())
-        macro = self.cfg.active_profile.get("macros", {}).get(trigger)
+    def _fire(self, key, pressed):
+        macro = self.cfg.active_profile.get("macros", {}).get(key)
         if macro and macro.get("disabled"):
             macro = None
         if not macro:
-            if trigger == "press" and pressed and self.cfg.data.get("omen_key_opens_app", True):
+            if key == "omen" and pressed and self.cfg.data.get("omen_key_opens_app", True):
                 self.open_ui()
             return
-        mode = macro.get("mode", "once")
-        if mode == "while_held" and not trigger.endswith("hold"):
-            macro = dict(macro, mode="once")
-        self.macros.trigger(trigger, macro, pressed)
+        self.macros.trigger(key, macro, pressed)
+
+    def _macro_worker(self):
+        """Handles macro-key presses in order: ask the keyboard which key it was, then act."""
+        down = None
+        while True:
+            value = self._macro_events.get()
+            if value is None:
+                return
+            if value == 1:
+                key = None
+                dev = self.engine.dev
+                try:
+                    key = dev.read_macro_key() if dev else None
+                except (OSError, AttributeError) as e:
+                    self.log(f"couldn't ask the keyboard which macro key was pressed: {e}")
+                down = key
+                self.last_macro_key = (key, time.time())
+                if key:
+                    self.engine.key_event("home" if key == "omen" else key)
+                    self._fire(key, True)
+            elif down:
+                key, down = down, None
+                self._fire(key, False)
 
     def _on_key(self, code, value, node):
         now = time.monotonic()
-        self.mods.key(code, value)
         is_macro = self._is_macro_key(code, node)
         if self.capture is not None:
-            if self.capture_mode == "learn" and value == 1:
-                self.capture.append({"code": code, "name": layout.EVDEV_TO_NAME.get(code),
-                                     "node": node, "node_name": _node_name(node)})
-            elif self.capture_mode == "record" and value in (0, 1) and not is_macro:
+            if self.capture_mode == "record" and value in (0, 1) and not is_macro:
                 gap = int((now - self._capture_t) * 1000)
                 self._capture_t = now
                 key = _uinput_name(code)
@@ -122,9 +131,7 @@ class App:
                     self.capture.append({"type": "key", "key": key, "state": "press" if value else "release"})
         if is_macro:
             if value in (0, 1):
-                if value == 1:
-                    self.engine.key_event("home")   # light reaction near the macro keys
-                self.gestures.key(value == 1, self.mods.prefix())
+                self._macro_events.put(value)
             return
         name = layout.EVDEV_TO_NAME.get(code)
         if value == 1 and name:
@@ -196,7 +203,7 @@ class App:
             self.cfg.save()
 
     def update_settings(self, s):
-        allowed = {"fps", "omen_key_opens_app", "macro_key"}
+        allowed = {"fps", "omen_key_opens_app"}
         with self.cfg.lock:
             for k, v in s.items():
                 if k not in allowed:
@@ -225,15 +232,16 @@ class App:
             "keys": {k: layout.GEOMETRY[k] for k in SEQ.KEYS},
             "groups": GROUPS,
             "capture": {"mode": self.capture_mode, "events": list(self.capture or [])},
-            "macro_triggers": {t: GESTURE_LABELS[t] for t in GESTURE_TRIGGERS},
-            "last_gesture": {"trigger": self.last_gesture[0], "label": GESTURE_LABELS[self.last_gesture[0]],
-                             "ago": round(time.time() - self.last_gesture[1], 1)} if self.last_gesture else None,
+            "macro_triggers": {k: KEY_LABELS[k] for k in PKEYS},
+            "last_macro_key": {"key": self.last_macro_key[0],
+                               "label": KEY_LABELS.get(self.last_macro_key[0], "Not recognised"),
+                               "ago": round(time.time() - self.last_macro_key[1], 1)} if self.last_macro_key else None,
         }
 
     # ---- capture (learn P keys / record macros) -------------------------------
     def capture_start(self, mode):
-        if mode not in ("learn", "record"):
-            raise ValueError("mode must be learn or record")
+        if mode != "record":
+            raise ValueError("mode must be record")
         self.capture_mode = mode
         self._capture_t = time.monotonic()
         self.capture = []
@@ -311,7 +319,7 @@ def validate_profile(p):
         E.create(layer["effect"], [], layer.get("params") or {})
     for k, m in (p.get("macros") or {}).items():
         if k not in PKEYS:
-            raise ValueError(f"unknown macro trigger {k!r}; use one of {', '.join(PKEYS)}")
+            raise ValueError(f"macros can be set on {', '.join(PKEYS)}")
         if m.get("mode", "once") not in ("once", "while_held", "toggle"):
             raise ValueError("macro mode must be once, while_held or toggle")
         for a in m.get("actions", []):
@@ -431,7 +439,7 @@ def make_handler(app):
                 elif path == "/api/capture/stop":
                     return self._send(200, {"events": app.capture_stop()})
                 elif path == "/api/macro/test":
-                    validate_profile({"macros": {"press": body}})
+                    validate_profile({"macros": {"p1": body}})
                     acts = body.get("actions", [])
                     # launch errors (missing app, no terminal) come straight back to the caller
                     for a in acts:

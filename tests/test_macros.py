@@ -13,6 +13,18 @@ class Keys(unittest.TestCase):
         self.assertEqual(len(expand(None)), 113)
 
 
+class Migration(unittest.TestCase):
+    def test_gesture_macros_return_to_their_keys(self):
+        from lumikey.config import _migrate
+        data = {"pkey_codes": {"p1": {"code": 194}}, "profiles": {"A": {"macros": {
+            "press": 1, "double": 2, "hold": 3, "ctrl+press": 4, "shift+press": 5, "alt+press": 6}},
+            "B": {"macros": {"p3": 7, "ctrl+double": 8}}}}
+        _migrate(data)
+        self.assertEqual(data["profiles"]["A"]["macros"], {"p1": 1, "p2": 2, "p3": 3, "p4": 4, "p5": 5, "omen": 6})
+        self.assertEqual(data["profiles"]["B"]["macros"], {"p3": 7, "p1": 8})
+        self.assertNotIn("pkey_codes", data)
+
+
 class Launch(unittest.TestCase):
     def setUp(self):
         self.calls = []

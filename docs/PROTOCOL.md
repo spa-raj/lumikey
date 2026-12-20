@@ -34,13 +34,23 @@ Packet 1 as above, then:
 | 23 | ripple size: `00` small, `01` medium, `02` big |
 | 24 | wave direction: `00` outwards, `01` inwards, `02` left, `03` right, `04` up, `05` down |
 
+## Replies
+
+Every command is answered with an input report on the same interface. Bytes 0–1 repeat the command and index, and bytes 4–5 are `ec ac` when it was accepted or `ec fa` when it was rejected.
+
 ## Macro keys
 
-The OMEN key and P1–P5 all report `KEY_F24` (HID usage `0x70073`) on interface 1 ("HP OMEN Sequencer Keypad"), with nothing else in the same frame to tell them apart. Interface 2 sends no extra report either, and interface 1's raw reports are identical too. OMEN Gaming Hub must switch the keyboard into a mode where it reports the key, using a command that isn't known yet ([issue #1](https://github.com/spa-raj/lumikey/issues/1)).
+The OMEN key and P1–P5 all report `KEY_F24` (HID usage `0x70073`) on interface 1, with nothing in that report to tell them apart. The keyboard also latches a code for the key, which is read and cleared on interface 2. This was decoded from OMEN Gaming Hub by [RizwanNaasir/hp-sequenser](https://github.com/RizwanNaasir/hp-sequenser) and confirmed on Linux.
+
+| Action | Bytes | Reply |
+|---|---|---|
+| Ask which key | `80 04 00 00` | `80 04 01 00 <code>`: 16–20 = P1–P5, 32 = OMEN, `ff` = none |
+| Clear the latch | `01 04 01 00 ff` | `01 04 02 00 ec ac` |
+
+Lumikey sends the query when F24 arrives (the answer takes about 4 ms), then clears the latch. `80 01 00 00` returns device information.
 
 ## Not yet known
 
-- The command that makes the keyboard report which macro key was pressed.
 
 - A hardware brightness command. Lumikey scales colours instead.
 - Whether the keyboard can save lighting onboard so it survives a power cycle. Lumikey re-sends it.

@@ -8,7 +8,6 @@ import argparse
 import json
 import os
 import sys
-import time
 import urllib.error
 import urllib.request
 
@@ -141,11 +140,11 @@ def cmd_status(a, api):
     print(f"service: running (v{st['version']}) on http://127.0.0.1:{api.port}/")
     print(f"keyboard: {'connected ' + d['path'] if d['connected'] else 'not connected: ' + str(d['error'])}")
     print(f"profile: {st['config']['active']}   brightness: {st['config']['brightness']}%")
-    mk = st["config"].get("macro_key") or {}
-    print(f"macro key code: {mk.get('code', 194)}   macros: "
-          f"{', '.join(st['macro_triggers'][t] for t in st['config']['profiles'][st['config']['active']].get('macros', {}) if t in st['macro_triggers']) or 'none'}")
-    if st.get("last_gesture"):
-        print(f"last gesture: {st['last_gesture']['label']} ({st['last_gesture']['ago']} s ago)")
+    macros = st["config"]["profiles"][st["config"]["active"]].get("macros", {})
+    on = [st["macro_triggers"][k] for k, m in macros.items() if k in st["macro_triggers"] and not m.get("disabled")]
+    print(f"macros: {', '.join(on) or 'none'}")
+    if st.get("last_macro_key"):
+        print(f"last macro key: {st['last_macro_key']['label']} ({st['last_macro_key']['ago']} s ago)")
     for k, v in st["sources"].items():
         if v:
             print(f"{k}: {v}")
@@ -154,20 +153,7 @@ def cmd_status(a, api):
 
 
 def cmd_learn(a, api):
-    print("Press any macro key (OMEN or P1-P5) within 10 seconds...", flush=True)
-    api.call("POST", "/api/capture/start", {"mode": "learn"})
-    try:
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            time.sleep(0.15)
-            ev = api.call("GET", "/api/state")["capture"]["events"]
-            if ev:
-                api.call("POST", "/api/settings", {"macro_key": {"code": ev[0]["code"], "node_name": None}})
-                print(f"saved: macro key code {ev[0]['code']}")
-                return
-        print("no key press seen")
-    finally:
-        api.call("POST", "/api/capture/stop")
+    print("Nothing to learn any more: Lumikey asks the keyboard which macro key was pressed.")
 
 
 def cmd_identify(a, api):
@@ -228,7 +214,7 @@ def main(argv=None):
     p.add_argument("--name", help="name for an imported profile")
     p = sub.add_parser("brightness", help="0-100")
     p.add_argument("value", type=int)
-    sub.add_parser("learn", help="detect the macro key code (OMEN and P1-P5 share one)")
+    sub.add_parser("learn", help=argparse.SUPPRESS)
     p = sub.add_parser("identify", help="light only these keys/groups (or LED slot numbers)")
     p.add_argument("keys", nargs="+")
     p.add_argument("--seconds", type=float, default=3)

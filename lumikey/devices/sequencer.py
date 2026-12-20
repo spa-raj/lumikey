@@ -16,10 +16,21 @@ Per-key colours ("multizone"):
     04 01 12 00 ff x18 ...      commit
   The 144 slots per channel are LED indices 0..143 (60 + 60 + 24).
 
+Macro keys (decoded by RizwanNaasir/hp-sequenser from OMEN Gaming Hub):
+  OMEN and P1-P5 all send KEY_F24. The keyboard also latches a code for the key:
+    80 04 00 00 ...             query; reply 80 04 01 00 <code>   (16-20 = P1-P5, 32 = OMEN, ff = none)
+    01 04 01 00 ff ...          clear the latch, so the next key can be reported
+  Every command is answered on the same interface: <cmd> <index> .. .. ec ac (ok) or ec fa (rejected).
+
 Built-in animations:
     09 00 01 00 ff ...
     03 <effect> 16 00 00 <theme> <ncolors-1> 00 00 00 <rgb x4> <speed> <size> <direction>
 """
+
+import os
+import select
+import threading
+import time
 
 from .. import color as C
 from . import hidraw
@@ -74,6 +85,10 @@ SPEEDS = {"slow": 0x00, "medium": 0x01, "fast": 0x02}
 WAVE_DIRECTIONS = {"outwards": 0x00, "inwards": 0x01, "left": 0x02, "right": 0x03, "up": 0x04, "down": 0x05}
 RIPPLE_SIZES = {"small": 0x00, "medium": 0x01, "big": 0x02}
 
+MACRO_KEY_CODES = {16: "p1", 17: "p2", 18: "p3", 19: "p4", 20: "p5", 32: "omen"}
+MACRO_KEYS = ("p1", "p2", "p3", "p4", "p5", "omen")
+QUERY, QUERY_KEY_EVENT, CLEAR_EVENT, NO_EVENT = 0x80, 0x04, 0x01, 0xFF
+
 MODE_SELECT = 0x09
 UPLOAD_BEGIN = (0x04, 0x00, 0x02, 0x00, 0xFC, 0xEA)
 ZONE_MASK = (0x04, 0x01, 0x12, 0x00) + (0xFF,) * 18
@@ -87,6 +102,14 @@ def _packet(prefix):
 
 def mode_packet(level=0xFF):
     return _packet((MODE_SELECT, 0x00, 0x01, 0x00, level & 0xFF))
+
+
+def query_packet(index):
+    return _packet((QUERY, index, 0x00, 0x00))
+
+
+def clear_key_event_packet():
+    return _packet((CLEAR_EVENT, QUERY_KEY_EVENT, 0x01, 0x00, 0xFF))
 
 
 def frame_packets(colors, header=True):
@@ -146,6 +169,24 @@ def effect_packets(effect, theme="ocean", colors=(), speed="medium",
     return [mode_packet(), p]
 
 
+def _reply(fd, cmd, index, timeout):
+    """Wait for the keyboard's answer to one command, skipping answers to other packets."""
+    end = time.monotonic() + timeout
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], left)
+        if not ready:
+            return None
+        try:
+            data = os.read(fd, PACKET)
+        except BlockingIOError:
+            continue
+        if len(data) >= 5 and data[0] == cmd and data[1] == index:
+            return data
+
+
 class Sequencer:
     name = "HP OMEN Sequencer"
     keys = KEYS
@@ -162,6 +203,31 @@ class Sequencer:
                 "(it adds a udev rule), then unplug and replug the keyboard."
             ) from e
         self._streaming = False
+        self.lock = threading.RLock()   # keeps a key query from landing inside a colour upload
+        try:
+            self.out.write([clear_key_event_packet()])   # forget a key pressed before we started
+        except OSError:
+            pass
+
+    def read_macro_key(self, timeout=0.06, tries=4):
+        """Which macro key sent the last F24: 'p1'..'p5', 'omen', or None if the keyboard won't say."""
+        with self.lock:
+            fd = os.open(self.path, os.O_RDWR | os.O_NONBLOCK)
+            try:
+                code = None
+                for _ in range(tries):
+                    os.write(fd, bytes(query_packet(QUERY_KEY_EVENT)))
+                    reply = _reply(fd, QUERY, QUERY_KEY_EVENT, timeout)
+                    if reply is not None and reply[4] != NO_EVENT:
+                        code = reply[4]
+                        break
+                    time.sleep(0.01)   # the F24 can arrive a moment before the code is latched
+                if code is not None:
+                    os.write(fd, bytes(clear_key_event_packet()))
+                    _reply(fd, CLEAR_EVENT, QUERY_KEY_EVENT, timeout)
+            finally:
+                os.close(fd)
+        return MACRO_KEY_CODES.get(code)
 
     @staticmethod
     def present():
@@ -172,7 +238,8 @@ class Sequencer:
 
     def set_colors(self, colors):
         """One-off per-key upload (full handshake)."""
-        self.out.write(frame_packets(colors, header=True))
+        with self.lock:
+            self.out.write(frame_packets(colors, header=True))
         self._streaming = True
 
     def stream_frame(self, colors):
@@ -181,10 +248,12 @@ class Sequencer:
         if not self._streaming:
             self.set_colors(colors)
             return
-        self.out.write(frame_packets(colors, header=False) + [_packet(ZONE_MASK)])
+        with self.lock:
+            self.out.write(frame_packets(colors, header=False) + [_packet(ZONE_MASK)])
 
     def set_effect(self, effect, **kw):
-        self.out.write(effect_packets(effect, **kw))
+        with self.lock:
+            self.out.write(effect_packets(effect, **kw))
         self._streaming = False
 
     def close(self):

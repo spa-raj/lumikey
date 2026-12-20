@@ -23,6 +23,9 @@ class FakeKeyboard:
     def set_effect(self, effect, **kw):
         pass
 
+    def read_macro_key(self):
+        return None
+
     def close(self):
         pass
 

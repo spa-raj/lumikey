@@ -57,6 +57,23 @@ class Frames(unittest.TestCase):
             self.assertNotEqual(p[0], 0)
 
 
+class MacroKeys(unittest.TestCase):
+    def test_packets(self):
+        self.assertEqual(bytes(S.query_packet(4)[:5]), bytes([0x80, 4, 0, 0, 0]))
+        self.assertEqual(bytes(S.clear_key_event_packet()[:5]), bytes([0x01, 4, 1, 0, 0xFF]))
+        self.assertEqual(S.MACRO_KEY_CODES, {16: "p1", 17: "p2", 18: "p3", 19: "p4", 20: "p5", 32: "omen"})
+
+    def test_reply_skips_other_answers(self):
+        import os
+        r, w = os.pipe()
+        os.set_blocking(r, False)
+        ack = bytes([0x05, 0x01, 0x02, 0, 0xEC, 0xAC]) + bytes(58)     # answer to a colour packet
+        key = bytes([0x80, 0x04, 0x01, 0, 17]) + bytes(59)
+        os.write(w, ack + key)
+        self.assertEqual(S._reply(r, 0x80, 0x04, 0.2)[4], 17)
+        self.assertIsNone(S._reply(r, 0x80, 0x04, 0.05))
+
+
 class Effects(unittest.TestCase):
     def test_wave_matches_reference(self):
         # simrat39 Wave: theme galaxy, speed fast, direction up
