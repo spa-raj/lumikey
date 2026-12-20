@@ -9,8 +9,8 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
-python3 - <<'PY' || { echo "Python 3.9 or newer is required" >&2; exit 1; }
-import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)
+python3 - <<'PY' || { echo "Python 3.10 or newer is required" >&2; exit 1; }
+import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)
 PY
 
 APP="$HOME/.local/share/lumikey"

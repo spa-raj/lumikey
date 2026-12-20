@@ -39,7 +39,7 @@ cd lumikey
 
 This installs to `~/.local` and asks for `sudo` once, for the udev rule. Remove it with `./uninstall.sh`.
 
-**Requirements:** systemd, Python 3.9+, GTK 4 and libadwaita 1.5+ with PyGObject for the app (`lumikey ui --web` opens a browser panel if you don't have them), PipeWire (`pw-record`) for the music visualizer, and GStreamer's PipeWire plugin + `xdg-desktop-portal` for screen sync.
+**Requirements:** systemd, Python 3.10+, GTK 4 and libadwaita 1.5+ with PyGObject for the app (`lumikey ui --web` opens a browser panel if you don't have them), PipeWire (`pw-record`) for the music visualizer, and GStreamer's PipeWire plugin + `xdg-desktop-portal` for screen sync.
 
 ### Why not a Snap?
 

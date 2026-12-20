@@ -57,7 +57,7 @@ Version: $VERSION
 Architecture: all
 Maintainer: Sparsh Raj <sparsh.raj30@gmail.com>
 Installed-Size: $SIZE
-Depends: python3 (>= 3.9), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), systemd, udev
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), systemd, udev
 Recommends: pipewire-bin, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, xdg-desktop-portal, xdg-utils
 Section: utils
 Priority: optional
