@@ -11,8 +11,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the tag matches the version
         run: test "v$(python3 -c 'import lumikey; print(lumikey.__version__)')" = "${GITHUB_REF_NAME}"
+      - run: sudo apt-get update && sudo apt-get install -y lintian appstream desktop-file-utils python3-pyflakes
+      - name: Lint (same check as CI, so a failing tag publishes nothing)
+        run: python3 -m pyflakes lumikey tests
       - run: python3 -m unittest discover -s tests
-      - run: sudo apt-get update && sudo apt-get install -y lintian appstream desktop-file-utils
       - run: ./packaging/deb/build.sh
       - run: VARIANT=deb12 ./packaging/deb/build.sh
       - run: lintian --fail-on error dist/*.deb
