@@ -6,9 +6,13 @@
 
 RGB lighting, effects and macros for the **HP OMEN Sequencer** keyboard on Linux. It's an open-source replacement for OMEN Gaming Hub and OMEN Light Studio, which only run on Windows.
 
+[![A real HP OMEN Sequencer on Linux, with Lumikey changing its lighting effects as keys are typed](docs/keyboard.gif)](docs/keyboard.mp4)
+
+*Lumikey running on a real OMEN Sequencer ([MP4 version](docs/keyboard.mp4)).*
+
 [![Lumikey demo: switching between onboard effects, effect layers and macros, with the live keyboard preview changing colour](docs/demo.gif)](docs/demo.mp4)
 
-*19-second tour of the app ([MP4 version](docs/demo.mp4)). The keyboard in the recording is simulated, so it shows the app's live preview.*
+*A tour of the app ([MP4 version](docs/demo.mp4)), recorded with a simulated keyboard.*
 
 ## Features
 
