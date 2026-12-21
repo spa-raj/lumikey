@@ -90,6 +90,9 @@ POST
 cat > "$ROOT/DEBIAN/prerm" <<'PRE'
 #!/bin/sh
 set -e
+# Python writes __pycache__ folders under /usr/lib/lumikey at runtime. dpkg doesn't
+# know about them, so remove them here or they block removal of the package folders.
+find /usr/lib/lumikey -depth -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 if [ "$1" = "remove" ]; then
   for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
     systemctl --user -M "$u@" stop lumikey.service >/dev/null 2>&1 || true
