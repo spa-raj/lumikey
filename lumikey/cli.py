@@ -178,8 +178,13 @@ def cmd_list_keys(a, api):
 
 def cmd_ui(a, api):
     from . import gui
-    if gui.available() and not a.web:
-        return gui.main([sys.argv[0]])
+    if not a.web:
+        if gui.available():
+            return gui.main([sys.argv[0]])
+        v = gui.adw_version()
+        why = (f"libadwaita {v[0]}.{v[1]} is older than {gui.MIN_ADW[0]}.{gui.MIN_ADW[1]}" if v
+               else "GTK 4 / libadwaita isn't installed")
+        print(f"{why}, so opening the browser panel instead.", file=sys.stderr)
     if not api.alive():
         raise SystemExit("service not running (systemctl --user start lumikey)")
     import webbrowser

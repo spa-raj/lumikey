@@ -30,6 +30,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.1" date="2026-12-22">
+      <description><p>Uninstalling no longer leaves an empty folder behind. A separate build for Debian 12, whose libadwaita is too old for the app, opens the browser panel instead.</p></description>
+    </release>
     <release version="0.4.0" date="2026-12-20">
       <description><p>P1–P5 and the OMEN key each have their own macro again: Lumikey now asks the keyboard which key was pressed. Gesture macros from 0.3.0 move back to their keys.</p></description>
     </release>

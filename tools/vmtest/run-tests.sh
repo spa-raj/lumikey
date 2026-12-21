@@ -19,6 +19,7 @@ free_disk(){ df -Pm "$W" | awk 'NR==2{print $4}'; }
 
 cp "$H/guest-test.sh" "$W/seed/guest-test.sh"
 rm -f "$W/seed/lumikey.deb"; [ -n "${LOCAL_DEB:-}" ] && cp "$LOCAL_DEB" "$W/seed/lumikey.deb"
+rm -f "$W/seed/lk-src.tgz"; [ -n "${LOCAL_SRC:-}" ] && tar -czf "$W/seed/lk-src.tgz" -C "$LOCAL_SRC" --exclude=.git --exclude=dist --exclude=__pycache__ --exclude=.vmtest-results .
 python3 -m http.server $PORT --bind 127.0.0.1 --directory "$W/seed" >"$W/http.log" 2>&1 &
 HTTP=$!; trap 'kill $HTTP 2>/dev/null' EXIT
 say "start: free RAM $(free_ram)MB disk $(free_disk)MB"

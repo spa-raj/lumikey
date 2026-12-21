@@ -30,12 +30,24 @@ RGB lighting, effects and macros for the **HP OMEN Sequencer** keyboard on Linux
 
 ### Ubuntu and Debian
 
-Download the latest `.deb` and install it. This needs Ubuntu 24.04 or newer, or Debian 13.
+Download the latest `.deb` for your system from the [Releases page](https://github.com/spa-raj/lumikey/releases/latest) and install it:
+
+| System | File | App |
+|---|---|---|
+| Ubuntu 24.04 or newer, Debian 13 or newer | `lumikey_<version>_all.deb` | GTK app |
+| Debian 12 (bookworm) | `lumikey_<version>-deb12_all.deb` | browser panel* |
 
 ```bash
-gh release download -R spa-raj/lumikey -p '*.deb' -D /tmp     # or download it from the Releases page
-sudo apt install /tmp/lumikey_*_all.deb
+gh release download -R spa-raj/lumikey -p '*.deb' -D /tmp/lumikey
+# Ubuntu 24.04+ / Debian 13+:
+sudo apt install $(ls /tmp/lumikey/lumikey_*_all.deb | grep -v deb12)
+# Debian 12:
+sudo apt install /tmp/lumikey/lumikey_*-deb12_all.deb
 ```
+
+\*Debian 12 ships libadwaita 1.2, and the GTK app needs 1.5, so on Debian 12 **Lumikey** in the app menu opens the same controls in your browser instead. Lighting, effects, macros and the `lumikey` command work the same.
+
+Each release is tested in fresh virtual machines of Ubuntu 24.04 and 26.04 and Debian 12, 13 and sid (see [`tools/vmtest`](tools/vmtest)).
 
 Then:
 

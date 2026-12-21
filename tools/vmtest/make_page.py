@@ -15,14 +15,15 @@ TESTS = {
     "uinput": "uinput (macro keys) available", "service_start": "Background service starts",
     "service_logs": "Service log", "cli_status": "lumikey status",
     "deps_for_source": "Install GTK/libadwaita deps", "clone": "Clone the repo",
-    "unit_tests": "Unit tests (28)", "sim_status": "Simulated keyboard: status",
+    "unit_tests": "Unit tests", "sim_status": "Simulated keyboard: status",
     "sim_static": "Simulated: static colour", "sim_keys": "Simulated: per-key colours",
     "sim_effect": "Simulated: wave effect", "sim_brightness": "Simulated: brightness",
     "sim_profiles": "Simulated: profiles", "sim_off": "Simulated: lights off",
     "gui_screenshot": "App opens (screenshot)", "sim_daemon_log": "Simulated service log",
-    "build_deb": "Build .deb from source", "purge": "Uninstall cleanly",
+    "build_deb": "Build .deb from source", "web_panel": "Browser panel is served",
+    "ui_fallback": "lumikey ui opens the browser panel", "purge": "Uninstall cleanly",
 }
-PLANNED = ["install_deb", "files", "cli_version", "udev_rule", "uinput", "service_start",
+PLANNED = ["install_deb", "files", "cli_version", "udev_rule", "uinput", "service_start", "web_panel",
            "unit_tests", "sim_static", "sim_effect", "gui_screenshot", "build_deb", "purge"]
 e = html.escape
 

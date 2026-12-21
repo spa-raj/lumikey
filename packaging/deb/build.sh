@@ -3,6 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 VERSION="${1:-$(python3 -c 'import lumikey; print(lumikey.__version__)')}"
+# VARIANT=deb12 ./packaging/deb/build.sh builds for Debian 12, whose libadwaita (1.2)
+# is too old for the GTK app: it depends on less and `lumikey ui` opens the browser panel.
+VARIANT="${VARIANT:-}"
+case "$VARIANT" in
+  "")    DEPENDS="python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), systemd, udev"
+         RECOMMENDS="pipewire-bin, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, xdg-desktop-portal, xdg-utils" ;;
+  deb12) VERSION="${VERSION}~deb12"
+         DEPENDS="python3 (>= 3.10), python3-gi, systemd, udev, xdg-utils"
+         RECOMMENDS="pipewire-bin, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, xdg-desktop-portal" ;;
+  *) echo "unknown VARIANT: $VARIANT (use deb12 or leave empty)" >&2; exit 2 ;;
+esac
+# GitHub release asset names can't keep "~", so the file uses "-" (the package version keeps "~").
+FILE="lumikey_${VERSION/\~/-}_all.deb"
 ID=io.github.spa_raj.Lumikey
 ROOT="$(mktemp -d)/lumikey_${VERSION}_all"
 trap 'rm -rf "$(dirname "$ROOT")"' EXIT
@@ -57,8 +70,8 @@ Version: $VERSION
 Architecture: all
 Maintainer: Sparsh Raj <sparsh.raj30@gmail.com>
 Installed-Size: $SIZE
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), systemd, udev
-Recommends: pipewire-bin, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, xdg-desktop-portal, xdg-utils
+Depends: $DEPENDS
+Recommends: $RECOMMENDS
 Section: utils
 Priority: optional
 Homepage: https://github.com/spa-raj/lumikey
@@ -113,5 +126,5 @@ chmod 755 "$ROOT/DEBIAN/postinst" "$ROOT/DEBIAN/prerm" "$ROOT/DEBIAN/postrm"
 (cd "$ROOT" && find usr -type f -exec md5sum {} + > DEBIAN/md5sums)
 
 mkdir -p dist
-dpkg-deb --root-owner-group -Zxz --build "$ROOT" "dist/lumikey_${VERSION}_all.deb" >/dev/null
-echo "dist/lumikey_${VERSION}_all.deb"
+dpkg-deb --root-owner-group -Zxz --build "$ROOT" "dist/$FILE" >/dev/null
+echo "dist/$FILE"

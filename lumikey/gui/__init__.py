@@ -1,15 +1,29 @@
 """Native GTK 4 / libadwaita app for Lumikey."""
 
 
-def available():
+MIN_ADW = (1, 5)
+
+
+def version_ok(major, minor, need=MIN_ADW):
+    return (major, minor) >= need
+
+
+def adw_version():
+    """The installed libadwaita version as (major, minor), or None if it can't be loaded."""
     try:
         import gi
         gi.require_version("Gtk", "4.0")
         gi.require_version("Adw", "1")
-        from gi.repository import Adw, Gtk
-        return bool(Adw and Gtk)
-    except (ImportError, ValueError):
-        return False
+        from gi.repository import Adw, Gtk  # noqa: F401
+        return Adw.get_major_version(), Adw.get_minor_version()
+    except (ImportError, ValueError, AttributeError):
+        return None
+
+
+def available():
+    """True if the native app can run: GTK 4 and libadwaita 1.5 or newer."""
+    v = adw_version()
+    return v is not None and version_ok(*v)
 
 
 def main(argv=None):

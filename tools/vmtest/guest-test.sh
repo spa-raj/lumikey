@@ -39,6 +39,13 @@ if run install_deb "apt-get install -y -q /tmp/lumikey.deb"; then
   run service_start "U 'systemctl --user daemon-reload; systemctl --user enable --now lumikey.service'; sleep 20; U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
   run cli_status "U 'lumikey status'"
+  run web_panel "U 'curl -fsS http://127.0.0.1:47271/ | grep -qi lumikey && echo browser panel served'"
+  if PYTHONPATH=/usr/lib/lumikey python3 -c 'from lumikey import gui; raise SystemExit(0 if gui.available() else 1)' 2>/dev/null; then
+    log "native_app|available"
+  else
+    log "native_app|not available (libadwaita missing or older than 1.5)"
+    run ui_fallback "U 'BROWSER=echo lumikey ui' 2>&1 | tee /dev/stderr | grep -q http://127.0.0.1:"
+  fi
   U 'systemctl --user stop lumikey.service'
   INSTALLED=1
 else
@@ -46,7 +53,11 @@ else
 fi
 
 run deps_for_source "apt-get install -y -q --no-install-recommends git ca-certificates python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus-user-session"
-run clone "U 'git clone -q --depth 1 --branch $TAG https://github.com/spa-raj/lumikey lk'"
+if curl -fsS -o /tmp/lk-src.tgz http://10.0.2.2:8765/lk-src.tgz 2>/dev/null; then
+  run clone "U 'mkdir lk && tar -xzf /tmp/lk-src.tgz -C lk && echo local source tree'"
+else
+  run clone "U 'git clone -q --depth 1 --branch $TAG https://github.com/spa-raj/lumikey lk'"
+fi
 run unit_tests "U 'cd lk && python3 -m unittest discover -s tests 2>&1 | tail -15'"
 U 'cd lk && XDG_CONFIG_HOME=/tmp/lkcfg nohup python3 tools/dev_daemon.py >/tmp/devd.log 2>&1 &'
 sleep 6
@@ -58,7 +69,12 @@ run sim_effect "U '$C effect wave --speed fast'"
 run sim_brightness "U '$C brightness 40'"
 run sim_profiles "U '$C profile'"
 run sim_off "U '$C off'"
+ADWV=$(dpkg-query -W -f='${Version}' gir1.2-adw-1 2>/dev/null)
+if dpkg --compare-versions "${ADWV:-0}" lt 1.5; then
+  r gui_screenshot SKIP "libadwaita ${ADWV:-missing} is older than 1.5, so the browser panel is used"
+else
 run gui_screenshot "U 'cd lk && export XDG_CONFIG_HOME=/tmp/lkcfg GSK_RENDERER=cairo && timeout 90 xvfb-run -a -s \"-screen 0 1280x900x24\" python3 tools/shot.py /tmp/shot.png lighting -1 1180 860 dark' && test -s /tmp/shot.png"
+fi
 if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
 run sim_daemon_log "tail -n 10 /tmp/devd.log; true"
 run build_deb "U 'cd lk && bash packaging/deb/build.sh >/dev/null && ls dist/'"
