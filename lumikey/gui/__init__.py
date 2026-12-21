@@ -14,7 +14,9 @@ def adw_version():
         import gi
         gi.require_version("Gtk", "4.0")
         gi.require_version("Adw", "1")
-        from gi.repository import Adw, Gtk  # noqa: F401
+        from gi.repository import Adw, Gtk
+        if Gtk.get_major_version() < 4:
+            return None
         return Adw.get_major_version(), Adw.get_minor_version()
     except (ImportError, ValueError, AttributeError):
         return None
