@@ -17,6 +17,8 @@ from .config import CONFIG_DIR, GROUPS, expand
 from .devices import sequencer as SEQ
 
 QUICK = "Quick"
+# Never route local 127.0.0.1 daemon calls through system HTTP proxies.
+_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class Api:
@@ -37,7 +39,7 @@ class Api:
             data=None if body is None else json.dumps(body).encode(),
             headers={"X-Lumikey-Token": self.token, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=5) as r:
+            with _HTTP.open(req, timeout=5) as r:
                 return json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             try:
@@ -188,7 +190,7 @@ def cmd_ui(a, api):
     if not api.alive():
         raise SystemExit("service not running (systemctl --user start lumikey)")
     import webbrowser
-    webbrowser.open(f"http://127.0.0.1:{api.port}/")
+    webbrowser.open(f"http://127.0.0.1:{api.port}/#token={api.token}")
 
 
 def main(argv=None):

@@ -128,7 +128,16 @@ code{background:var(--panel2);padding:1px 5px;border-radius:4px}
 
 <script>
 "use strict";
-const TOKEN = "__LUMIKEY_TOKEN__";
+let TOKEN = (() => {
+  const m = location.hash.match(/(?:^|[#&])token=([^&]+)/);
+  if (m) {
+    const t = decodeURIComponent(m[1]);
+    try { sessionStorage.setItem("lumikey_token", t); } catch (e) {}
+    history.replaceState(null, "", location.pathname + location.search);
+    return t;
+  }
+  try { return sessionStorage.getItem("lumikey_token") || ""; } catch (e) { return ""; }
+})();
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -406,7 +415,8 @@ function renderLayers() {
 }
 
 // ---------------- macros ----------------
-const ACTIONS = {combo: "key combo", text: "type text", key: "single key", delay: "wait (ms)", command: "run command", profile: "switch profile", brightness: "brightness"};
+const ACTIONS = {combo: "key combo", text: "type text", key: "single key", delay: "wait (ms)", app: "open app", command: "run command", profile: "switch profile", brightness: "brightness"};
+let APPS = null;
 function actionRow(list, i, rerender) {
   const a = list[i];
   const t = el("select", {on: {change: e => { list[i] = {type: e.target.value}; rerender(); save(); }}});
@@ -418,7 +428,19 @@ function actionRow(list, i, rerender) {
   else if (a.type === "key") { f = el("span", {class: "colors"}, field("key", "a / enter / f13", ""),
       (() => { const s = el("select", {on: {change: e => { a.state = e.target.value; save(); }}}); for (const o of ["tap", "press", "release"]) s.append(el("option", {value: o, selected: (a.state || "tap") === o}, o)); return s; })()); }
   else if (a.type === "delay") f = field("ms", "100", "");
-  else if (a.type === "command") f = field("cmd", "e.g. gnome-terminal");
+  else if (a.type === "app") {
+    const s = el("select", {class: "wide", on: {change: e => { a.app = e.target.value; save(); }}});
+    s.append(el("option", {value: ""}, "Choose an app…"));
+    for (const ap of (APPS || [])) s.append(el("option", {value: ap.id, selected: a.app === ap.id}, ap.name));
+    if (a.app && !(APPS || []).some(ap => ap.id === a.app)) s.append(el("option", {value: a.app, selected: true}, a.app));
+    f = s;
+  }
+  else if (a.type === "command") {
+    f = el("span", {class: "colors", style: "flex:1"},
+      field("cmd", "e.g. notify-send done"),
+      el("label", {class: "muted", style: "min-width:0;white-space:nowrap"},
+        el("input", {type: "checkbox", checked: !!a.terminal, on: {change: e => { a.terminal = e.target.checked; save(); }}}), " terminal"));
+  }
   else if (a.type === "profile") { f = el("select", {on: {change: e => { a.name = e.target.value; save(); }}}); for (const n of Object.keys(S.config.profiles)) f.append(el("option", {value: n, selected: a.name === n}, n)); if (!a.name) a.name = Object.keys(S.config.profiles)[0]; }
   else if (a.type === "brightness") f = field("value", "50, +10 or -10", "");
   return el("div", {class: "act"}, t, f,
@@ -471,7 +493,30 @@ function renderStatus() {
 
 document.addEventListener("contextmenu", e => { if (e.target.closest(".key")) e.preventDefault(); });
 setInterval(async () => { if (document.hidden) return; try { await refresh(true); } catch (e) { $("#dev").textContent = "Service stopped"; $("#dev").className = "pill bad"; } }, 3000);
-(async () => { await refresh(); buildKeyboard(); renderAll(); pollFrame(); })().catch(e => { document.body.prepend(el("p", {class: "err", style: "padding:20px"}, "Can't reach the Lumikey service: " + e.message)); });
+async function boot() {
+  if (!TOKEN) {
+    const box = el("div", {class: "card", style: "max-width:520px;margin:40px auto;padding:20px"},
+      el("b", {}, "Open Lumikey from the app menu or command line"),
+      el("p", {class: "muted"}, "For security on multi-user systems, open this panel with ", el("code", {}, "lumikey ui --web"), " or paste the token from ", el("code", {}, "~/.config/lumikey/token"), ":"),
+      (() => {
+        const inp = el("input", {type: "password", class: "wide", placeholder: "Session token"});
+        const go = el("button", {class: "primary", on: {click: () => {
+          TOKEN = inp.value.trim();
+          if (!TOKEN) return;
+          try { sessionStorage.setItem("lumikey_token", TOKEN); } catch (e) {}
+          box.remove();
+          boot();
+        }}}, "Unlock");
+        return el("div", {class: "row"}, inp, go);
+      })());
+    document.body.prepend(box);
+    return;
+  }
+  await refresh();
+  api("GET", "/api/apps").then(r => { APPS = r.apps || []; renderMacros(); }).catch(() => {});
+  buildKeyboard(); renderAll(); pollFrame();
+}
+boot().catch(e => { document.body.prepend(el("p", {class: "err", style: "padding:20px"}, "Can't reach the Lumikey service: " + e.message)); });
 </script>
 </body>
 </html>

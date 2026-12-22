@@ -26,7 +26,7 @@ class VersionCheck(unittest.TestCase):
 
 class UiFallback(unittest.TestCase):
     def run_ui(self, version, web=False):
-        api = SimpleNamespace(alive=lambda: True, port=47271)
+        api = SimpleNamespace(alive=lambda: True, port=47271, token="tok123")
         err = io.StringIO()
         with mock.patch.object(gui, "adw_version", return_value=version), \
                 mock.patch.object(gui, "main") as app, \
@@ -37,7 +37,7 @@ class UiFallback(unittest.TestCase):
     def test_old_libadwaita_opens_the_browser_panel(self):
         app, browser, err = self.run_ui((1, 2))
         app.assert_not_called()
-        browser.assert_called_once_with("http://127.0.0.1:47271/")
+        browser.assert_called_once_with("http://127.0.0.1:47271/#token=tok123")
         self.assertIn("libadwaita 1.2 is older than 1.5", err)
 
     def test_missing_libadwaita_opens_the_browser_panel(self):

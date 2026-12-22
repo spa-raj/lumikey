@@ -120,22 +120,56 @@ TERMINALS = [  # (program, arguments that come before the command)
     ("gnome-terminal", ["--"]),
     ("kgx", ["--"]),
     ("konsole", ["-e"]),
+    ("cosmic-term", ["-e"]),
+    ("io.elementary.terminal", ["-e"]),
     ("xfce4-terminal", ["-x"]),
+    ("mate-terminal", ["-x"]),
+    ("tilix", ["-e"]),
+    ("ghostty", ["-e"]),
     ("kitty", []),
     ("alacritty", ["-e"]),
+    ("wezterm", ["start", "--"]),
     ("foot", []),
     ("x-terminal-emulator", ["-e"]),
     ("xterm", ["-e"]),
 ]
 
+_SESSION_ENV_KEYS = (
+    "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "SWAYSOCK",
+    "HYPRLAND_INSTANCE_SIGNATURE",
+)
 
-def _spawn(argv, name, log=print):
+
+def _session_env(base=None):
+    """Return an environment with graphical session vars, querying systemd --user
+    when the service started before graphical-session.target imported them."""
+    env = dict(os.environ if base is None else base)
+    if env.get("WAYLAND_DISPLAY") or env.get("DISPLAY"):
+        return env
+    if not shutil.which("systemctl"):
+        return env
+    try:
+        out = subprocess.check_output(
+            ["systemctl", "--user", "show-environment"],
+            stderr=subprocess.DEVNULL, text=True, timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return env
+    for line in out.splitlines():
+        k, sep, v = line.partition("=")
+        if sep and k in _SESSION_ENV_KEYS and not env.get(k):
+            env[k] = v
+    return env
+
+
+def _spawn(argv, name, log=print, env=None):
     if shutil.which("systemd-run"):
         unit = f"app-lumikey-{name}-{uuid.uuid4().hex[:8]}"
         argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--"] + argv
     try:
-        proc = subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        proc = subprocess.Popen(argv, env=_session_env(env), start_new_session=True,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     except OSError as e:
         raise RuntimeError(f"couldn't start {argv[-1]!r}: {e}")
 
@@ -148,9 +182,13 @@ def _spawn(argv, name, log=print):
     return proc
 
 
+def _bash():
+    return shutil.which("bash") or "/bin/sh"
+
+
 def user_shell():
-    sh = os.environ.get("SHELL") or "/bin/bash"
-    return sh if os.path.basename(sh) in ("bash", "zsh", "sh", "dash", "ksh") else "/bin/bash"
+    sh = os.environ.get("SHELL") or _bash()
+    return sh if os.path.basename(sh) in ("bash", "zsh", "sh", "dash", "ksh") else _bash()
 
 
 def find_terminal():
@@ -176,10 +214,24 @@ def run_command(cmd, terminal=False, log=print):
         return _spawn([user_shell(), "-lc", cmd], "cmd", log)
     term = find_terminal()
     if not term:
-        raise RuntimeError("no terminal app found (install Ptyxis or GNOME Terminal)")
+        raise RuntimeError("no terminal app found (set $TERMINAL or install a terminal emulator)")
     script = (f"{cmd}\nstatus=$?\necho\n"
               'echo "[Lumikey] finished with exit code $status. Press Enter to close."\nread -r _')
-    return _spawn(term + ["/bin/bash", "-lc", script], "term", log)
+    return _spawn(term + [_bash(), "-lc", script], "term", log)
+
+
+def _desktop_dirs():
+    dirs = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")]
+    dirs += [d for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d]
+    dirs += ["/var/lib/flatpak/exports/share", os.path.expanduser("~/.local/share/flatpak/exports/share"),
+             "/var/lib/snapd/desktop", "/run/current-system/sw/share",
+             os.path.expanduser("~/.nix-profile/share")]
+    seen, out = set(), []
+    for d in dirs:
+        if d not in seen:
+            seen.add(d)
+            out.append(d)
+    return out
 
 
 def _desktop_file(app_id):
@@ -187,12 +239,9 @@ def _desktop_file(app_id):
         return app_id
     if not app_id.endswith(".desktop"):
         app_id += ".desktop"
-    dirs = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")]
-    dirs += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
-    dirs += ["/var/lib/flatpak/exports/share", os.path.expanduser("~/.local/share/flatpak/exports/share"),
-             "/var/lib/snapd/desktop"]
-    for d in dirs:
-        for path in glob.glob(os.path.join(d, "applications", "**", app_id), recursive=True):
+    escaped = glob.escape(app_id)
+    for d in _desktop_dirs():
+        for path in glob.glob(os.path.join(d, "applications", "**", escaped), recursive=True):
             return path
     return None
 
@@ -208,7 +257,41 @@ def open_app(app_id, log=print):
         return _spawn(["gio", "launch", path], "app", log)
     if shutil.which("gtk-launch"):
         return _spawn(["gtk-launch", os.path.basename(path)], "app", log)
-    raise RuntimeError("can't open apps: install libglib2.0-bin (for 'gio')")
+    raise RuntimeError("can't open apps: install 'gio' (glib2 / libglib2.0-bin) or 'gtk-launch'")
+
+
+def _scan_desktop_apps():
+    """Pure-Python fallback for listing apps when PyGObject isn't installed (e.g. SteamOS)."""
+    seen = {}
+    for d in _desktop_dirs():
+        app_dir = os.path.join(d, "applications")
+        if not os.path.isdir(app_dir):
+            continue
+        for path in glob.glob(os.path.join(app_dir, "**", "*.desktop"), recursive=True):
+            app_id = os.path.relpath(path, app_dir).replace(os.sep, "-")
+            if app_id in seen:
+                continue
+            try:
+                in_entry, name, hidden, typ = False, None, False, None
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        s = line.strip()
+                        if s.startswith("["):
+                            in_entry = (s == "[Desktop Entry]")
+                        elif in_entry and "=" in s:
+                            k, v = s.split("=", 1)
+                            k, v = k.strip(), v.strip()
+                            if k == "Name" and name is None:
+                                name = v
+                            elif k == "Type":
+                                typ = v
+                            elif k in ("NoDisplay", "Hidden") and v.lower() == "true":
+                                hidden = True
+                if typ == "Application" and not hidden and name:
+                    seen[app_id] = name
+            except OSError:
+                continue
+    return sorted(seen.items(), key=lambda a: a[1].lower())
 
 
 def installed_apps():
@@ -218,7 +301,7 @@ def installed_apps():
         gi.require_version("Gio", "2.0")
         from gi.repository import Gio
     except (ImportError, ValueError):
-        return []
+        return _scan_desktop_apps()
     apps = []
     for info in Gio.AppInfo.get_all():
         if info.should_show() and info.get_id():

@@ -10,6 +10,9 @@ from gi.repository import GLib
 
 from ..config import CONFIG_DIR
 
+# Never route local 127.0.0.1 daemon calls through system HTTP proxies.
+_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 
 class ServiceDown(Exception):
     pass
@@ -36,7 +39,7 @@ class Client:
             data=None if body is None else json.dumps(body).encode(),
             headers={"X-Lumikey-Token": token, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _HTTP.open(req, timeout=timeout) as r:
                 return json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             try:
