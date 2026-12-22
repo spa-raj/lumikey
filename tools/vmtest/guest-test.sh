@@ -221,9 +221,13 @@ if [ "$VM" = fedora-atomic ]; then
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
   run cli_status "U 'lumikey status'"
   run web_panel "U 'curl -fsS -o /tmp/panel.html http://127.0.0.1:47271/ && grep -qi lumikey /tmp/panel.html && echo browser panel served'"
+  U 'systemctl --user stop lumikey.service'
   run gui_deps "set -o pipefail; rpm-ostree install -y --apply-live --idempotent xorg-x11-server-Xvfb xorg-x11-xauth 2>&1 | tail -n 5"
+  U 'cd lk && XDG_CONFIG_HOME=/tmp/lkcfg nohup python3 tools/dev_daemon.py >/tmp/devd.log 2>&1 &'
+  sleep 6
   run gui_screenshot "U 'cd lk && export XDG_CONFIG_HOME=/tmp/lkcfg GSK_RENDERER=cairo && timeout 90 xvfb-run -a -s \"-screen 0 1280x900x24\" python3 tools/shot.py /tmp/shot.png lighting -1 1180 860 dark' && test -s /tmp/shot.png"
   if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
+  pkill -f tools/dev_daemon.py 2>/dev/null || true
   run unit_tests "U 'cd lk && python3 -m unittest discover -s tests 2>&1 | tail -15'"
   run uninstall_pkg "set -o pipefail; systemctl --global disable lumikey.service && rpm-ostree uninstall -y lumikey 2>&1 | tail -n 10"
   # The removal takes effect in the next deployment; check that one.
