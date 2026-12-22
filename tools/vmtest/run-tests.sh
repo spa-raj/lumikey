@@ -36,7 +36,9 @@ free_ram(){ awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }
 free_disk(){ df -Pm "$W" | awk 'NR==2{print $4}'; }
 
 cp "$H/guest-test.sh" "$W/seed/guest-test.sh"
-rm -f "$W/seed/lumikey.deb"; [ -n "${LOCAL_DEB:-}" ] && cp "$LOCAL_DEB" "$W/seed/lumikey.deb"
+rm -f "$W/seed/lumikey.deb" "$W/seed/lumikey-deb12.deb"
+[ -n "${LOCAL_DEB:-}" ] && cp "$LOCAL_DEB" "$W/seed/lumikey.deb"
+[ -n "${LOCAL_DEB12:-}" ] && cp "$LOCAL_DEB12" "$W/seed/lumikey-deb12.deb"
 # Source tree the guest builds packages from: the checkout these scripts live in,
 # unless LOCAL_SRC names another one. (Released tags can't build newer packaging.)
 LOCAL_SRC="${LOCAL_SRC:-$(cd "$H/../.." && pwd)}"
