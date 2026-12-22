@@ -78,15 +78,22 @@ class Launch(unittest.TestCase):
 
     def test_open_app(self):
         d = tempfile.mkdtemp()
-        os.makedirs(os.path.join(d, "applications"))
+        os.makedirs(os.path.join(d, "applications", "vendor"))
         path = os.path.join(d, "applications", "demo.desktop")
+        nested = os.path.join(d, "applications", "vendor", "sub.desktop")
         with open(path, "w") as f:
             f.write("[Desktop Entry]\nType=Application\nName=Demo\nExec=true\n")
+        with open(nested, "w") as f:
+            f.write("[Desktop Entry]\nType=Application\nName=Sub\nExec=true\n")
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_DATA_DIRS": d}), \
                 mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/gio" if p == "gio" else None):
             macros.open_app("demo")
-            self.assertIn(("demo.desktop", "Demo"), macros._scan_desktop_apps())
-        self.assertEqual(self.calls[-1], ["gio", "launch", path])
+            self.assertEqual(self.calls[-1], ["gio", "launch", path])
+            apps = macros._scan_desktop_apps()
+            self.assertIn(("demo.desktop", "Demo"), apps)
+            self.assertIn(("vendor-sub.desktop", "Sub"), apps)
+            macros.open_app("vendor-sub.desktop")
+            self.assertEqual(self.calls[-1], ["gio", "launch", nested])
         with self.assertRaises(RuntimeError):
             macros.open_app("not-installed.desktop")
 

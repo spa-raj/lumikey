@@ -241,8 +241,17 @@ def _desktop_file(app_id):
         app_id += ".desktop"
     escaped = glob.escape(app_id)
     for d in _desktop_dirs():
-        for path in glob.glob(os.path.join(d, "applications", "**", escaped), recursive=True):
+        app_dir = os.path.join(d, "applications")
+        if not os.path.isdir(app_dir):
+            continue
+        direct = os.path.join(app_dir, app_id)
+        if os.path.exists(direct):
+            return direct
+        for path in glob.glob(os.path.join(app_dir, "**", escaped), recursive=True):
             return path
+        for path in glob.glob(os.path.join(app_dir, "**", "*.desktop"), recursive=True):
+            if os.path.relpath(path, app_dir).replace(os.sep, "-") == app_id:
+                return path
     return None
 
 
