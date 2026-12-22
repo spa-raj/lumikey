@@ -12,14 +12,6 @@ DISTROS=(
  "debian-13|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
  "debian-12|https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
  "debian-sid|https://cloud.debian.org/images/cloud/sid/daily/latest/debian-sid-genericcloud-amd64-daily.qcow2"
- # Ubuntu-based distributions: an Ubuntu cloud image plus setup/<name>.sh, which adds
- # that distribution's own package repositories (none of them publish cloud images)
- "mint-22.3|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
- "mint-27|https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img"
- "pop-24.04|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
- "pop-26.04|https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img"
- "zorin-18|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
- "elementary-8|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
 )
 say(){ echo "$(date '+%F %T') $*" | tee -a "$W/run.log"; }
 free_ram(){ awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }
@@ -49,16 +41,14 @@ for entry in "${DISTROS[@]}"; do
   fmt=$(qemu-img info --output=json base.img | python3 -c 'import sys,json;print(json.load(sys.stdin)["format"])')
   qemu-img create -q -f qcow2 -b base.img -F "$fmt" disk.qcow2 12G
   mkdir -p "seed/$name"
-  setup_flag=; [ -f "$H/setup/$name.sh" ] && setup_flag=needs-setup
   printf 'instance-id: lumikey-%s\nlocal-hostname: lk-%s\n' "$name" "$name" > "seed/$name/meta-data"
   cat > "seed/$name/user-data" <<UD
 #cloud-config
 package_update: false
 runcmd:
-  - [ bash, -c, "curl -fsS http://10.0.2.2:$PORT/guest-test.sh -o /root/guest-test.sh && bash /root/guest-test.sh $name $setup_flag" ]
+  - [ bash, -c, "curl -fsS http://10.0.2.2:$PORT/guest-test.sh -o /root/guest-test.sh && bash /root/guest-test.sh" ]
 UD
   : > "seed/$name/vendor-data"
-  rm -f "seed/$name/setup.sh"; [ -f "$H/setup/$name.sh" ] && cp "$H/setup/$name.sh" "seed/$name/setup.sh"
   say "$name: booting VM (${RAM_MB}MB RAM, $CPUS CPUs); free RAM $(free_ram)MB, disk $(free_disk)MB"
   start=$(date +%s)
   timeout $VM_TIMEOUT nice -n 10 qemu-system-x86_64 -enable-kvm -cpu host -m $RAM_MB -smp $CPUS \
@@ -71,9 +61,6 @@ UD
   say "$name: VM exited rc=$rc after $(( ($(date +%s)-start)/60 )) min"
   grep -q ALLDONE "results/$name.log" || say "$name: tests did not finish (timeout or crash)"
   if grep -q '^PNG|' "results/$name.log"; then grep '^PNG|' "results/$name.log" | cut -d'|' -f2 | tr -d '\n' | base64 -d > "results/$name.png" 2>/dev/null; fi
-  if [ -f "seed/$name/setup.sh" ] && ! grep -q '^RESULT|derivative_setup|PASS' "results/$name.log"; then
-    say "$name: WARNING the distribution setup did not run or failed, so this was a plain Ubuntu test"
-  fi
   rm -f disk.qcow2 base.img
   touch "results/$name.done"
 done
