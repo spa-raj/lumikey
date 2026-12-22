@@ -11,7 +11,7 @@ DISTROS = [("ubuntu-26.04", "Ubuntu 26.04 LTS"), ("ubuntu-24.04", "Ubuntu 24.04 
            ("pop-24.04", "Pop!_OS 24.04"), ("pop-26.04", "Pop!_OS 26.04"),
            ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1")]
 TESTS = {
-    "apt_update": "Package lists update", "derivative_setup": "Switch to the distribution's own packages", "download_deb": "Download v0.4.0 .deb",
+    "apt_update": "Package lists update", "derivative_setup": "Switch to the distribution's own packages", "download_deb": "Download the .deb",
     "install_deb": "Install the .deb with apt", "files": "Installed files in place",
     "cli_version": "lumikey --version", "cli_list_keys": "lumikey list-keys",
     "udev_rule": "udev rule is valid", "unit_verify": "systemd unit is valid",
