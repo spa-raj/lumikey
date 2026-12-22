@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs inside each test VM as root (started by cloud-init). Writes results to /dev/ttyS1.
 #   guest-test.sh NAME [needs-setup]
-# Works on Debian/Ubuntu (.deb), Arch (pacman), Fedora (dnf) and openSUSE (zypper).
+# Works on Debian/Ubuntu (.deb), Arch (pacman), Fedora (dnf), openSUSE (zypper)
+# and Fedora Atomic (rpm-ostree).
 exec 3>/dev/ttyS1
 r(){ echo "RESULT|$1|$2|$3" >&3; }
 log(){ echo "LOG|$*" >&3; }
@@ -19,6 +20,7 @@ case " $ID ${ID_LIKE:-} " in
   *" suse "*|*" opensuse "*|*opensuse-*) FAM=suse ;;
   *)                               FAM=deb ;;
 esac
+[ -e /run/ostree-booted ] && FAM=ostree   # Fedora Atomic / CoreOS: rpm-ostree, read-only /usr
 log "os|$PRETTY_NAME"
 log "family|$FAM"
 log "kernel|$(uname -r)"
@@ -39,6 +41,9 @@ case $FAM in
   fedora) PM_REFRESH="dnf -y -q makecache"
           pm_install(){ dnf -y -q install "$@"; }
           SRC_DEPS="git python3-gobject gtk4 libadwaita xorg-x11-server-Xvfb xorg-x11-xauth rpm-build rpmlint" ;;
+  ostree) PM_REFRESH="rpm-ostree refresh-md"
+          pm_install(){ rpm-ostree install -y --apply-live --idempotent "$@"; }
+          SRC_DEPS="" ;;
   suse)   PM_REFRESH="zypper -n -q refresh"
           pm_install(){ zypper -n -q install --no-recommends "$@"; }
           SRC_DEPS="git python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 xvfb-run xauth rpm-build rpmlint" ;;
@@ -167,6 +172,57 @@ UI
   if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
   run unit_tests "N 'nix log $OUT' 2>&1 | sed 's/\x1b\[[0-9;]*m//g' > /tmp/nixlog.txt; grep -aE 'Ran [0-9]+ tests|OK|FAILED' /tmp/nixlog.txt | cat -v; ! grep -aq FAILED /tmp/nixlog.txt && grep -aqE 'Ran [0-9]+ tests' /tmp/nixlog.txt && grep -aqE '(^|[^A-Za-z])OK([^A-Za-z]|$)' /tmp/nixlog.txt"
   run removal "U 'systemctl --user stop lumikey.service; systemctl --user disable lumikey.service' && N 'nix-env -e lumikey 2>&1 | tail -n 2; ! command -v lumikey' && ! test -e /home/tester/.config/systemd/user/lumikey.service && echo removed from the profile and the user service"
+  finish
+fi
+
+
+# ---- Fedora Atomic stand-in (Bazzite, Silverblue, Kinoite) ----------------------
+# Fedora CoreOS: an rpm-ostree system with a read-only /usr, like Bazzite. The RPM
+# is built in a Fedora container with podman (as Bazzite users would with
+# distrobox), then layered with rpm-ostree, which runs the package's scriptlets
+# its own way. Removal is checked in the new deployment rpm-ostree prepares.
+if [ "$VM" = fedora-atomic ]; then
+  log "ostree|$(rpm-ostree --version | awk '/Version/{print $2}' | tr -d "'")"
+  get_source
+  run build_pkg "set -o pipefail; podman run --rm -v /home/tester/lk:/src:Z registry.fedoraproject.org/fedora:45 bash -c 'dnf -y -q install rpm-build python3 python3-gobject gtk4 libadwaita tar gzip >/dev/null && cd /src && RPM_DIST=.fc45 packaging/rpm/build-from-checkout.sh' 2>&1 | tail -n 15"
+  RPM=$(ls /home/tester/lk/dist/lumikey-*.noarch.rpm 2>/dev/null | head -1)
+  log "rpm|$(basename "${RPM:-none}")"
+  run install_pkg "set -o pipefail; rpm-ostree install -y --apply-live $RPM 2>&1 | tail -n 15"
+  log "pkg_libadwaita|$(rpm -q --qf '%{VERSION}' libadwaita 2>/dev/null)"
+  log "pkg_gtk4|$(rpm -q --qf '%{VERSION}' gtk4 2>/dev/null)"
+  run files "test -x /usr/bin/lumikey && test -d /usr/lib/lumikey/lumikey && test -f /usr/lib/udev/rules.d/70-lumikey.rules && test -f /usr/lib/modules-load.d/lumikey.conf && test -f /usr/lib/systemd/user/lumikey.service && test -f /usr/share/applications/io.github.spa_raj.Lumikey.desktop && echo files in place"
+  run usr_readonly "! touch /usr/.lumikey-write-test 2>/dev/null && echo /usr is read-only"
+  run cli_version "lumikey --version"
+  run cli_list_keys "lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt"
+  run udev_rule "udevadm verify /usr/lib/udev/rules.d/70-lumikey.rules"
+  run unit_file "U 'systemd-analyze --user verify /usr/lib/systemd/user/lumikey.service'"
+  # rpm-ostree runs the package's %post in a sandbox while it builds the next
+  # deployment, where `systemctl --global enable` has no effect (checked here and
+  # logged). The README tells Atomic users to run it themselves; test that command.
+  ostree admin status 2>&1 | sed "s/^/OUT|ostree_status|/" >&3
+  PEND=$(ostree admin status 2>/dev/null | awk '/\((staged|pending)\)/{print $2; exit}')
+  D=/ostree/deploy/fedora-coreos/deploy/$PEND
+  log "pending_deployment|$PEND"
+  log "scriptlet_enabled_service|$( { test -L $D/usr/etc/systemd/user/default.target.wants/lumikey.service || test -L $D/etc/systemd/user/default.target.wants/lumikey.service || test -L /etc/systemd/user/default.target.wants/lumikey.service; } && echo yes || echo no)"
+  run service_enabled_globally "systemctl --global enable lumikey.service && test -L /etc/systemd/user/default.target.wants/lumikey.service && echo enabled for all users with the command in the README"
+  if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
+  # The service starts at login for every user; the tester's session started
+  # before the package was layered, so start it once by hand.
+  run service_start "U 'systemctl --user daemon-reload && systemctl --user start lumikey.service' && sleep 10 && U 'systemctl --user is-active lumikey.service'"
+  run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
+  run cli_status "U 'lumikey status'"
+  run web_panel "U 'curl -fsS -o /tmp/panel.html http://127.0.0.1:47271/ && grep -qi lumikey /tmp/panel.html && echo browser panel served'"
+  run gui_deps "set -o pipefail; rpm-ostree install -y --apply-live --idempotent xorg-x11-server-Xvfb xorg-x11-xauth 2>&1 | tail -n 5"
+  run gui_screenshot "U 'cd lk && export XDG_CONFIG_HOME=/tmp/lkcfg GSK_RENDERER=cairo && timeout 90 xvfb-run -a -s \"-screen 0 1280x900x24\" python3 tools/shot.py /tmp/shot.png lighting -1 1180 860 dark' && test -s /tmp/shot.png"
+  if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
+  run unit_tests "U 'cd lk && python3 -m unittest discover -s tests 2>&1 | tail -15'"
+  run uninstall_pkg "set -o pipefail; systemctl --global disable lumikey.service && rpm-ostree uninstall -y lumikey 2>&1 | tail -n 10"
+  # The removal takes effect in the next deployment; check that one.
+  ostree admin status 2>&1 | sed "s/^/OUT|ostree_status|/" >&3
+  NEXT=$(ostree admin status 2>/dev/null | awk '/\((staged|pending)\)/{print $2; exit}')
+  DEP=/ostree/deploy/fedora-coreos/deploy/$NEXT
+  log "next_deployment|$NEXT"
+  run removed_in_next_deployment "test -n '$NEXT' && test -d $DEP && ! test -e $DEP/usr/bin/lumikey && ! test -e $DEP/usr/lib/lumikey && ! test -e $DEP/usr/lib/udev/rules.d/70-lumikey.rules && ! test -e $DEP/usr/lib/systemd/user/lumikey.service && ! test -e $DEP/etc/systemd/user/default.target.wants/lumikey.service && ! test -e $DEP/usr/etc/systemd/user/default.target.wants/lumikey.service && echo next boot has no Lumikey files, and no service link in /etc"
   finish
 fi
 

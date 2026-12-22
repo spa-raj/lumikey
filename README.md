@@ -85,6 +85,25 @@ Or build it from the repository with `packaging/rpm/build-from-checkout.sh` (nee
 
 Tested in fresh Fedora 45 and openSUSE Tumbleweed VMs on every change: the RPM is built with `rpmbuild` (which runs the unit tests), checked with `rpmlint`, installed, and run through the same tests as the other systems.
 
+### Bazzite, Silverblue, Kinoite and other Fedora Atomic systems
+
+These keep `/usr` read-only, so add the Fedora RPM as a layer with rpm-ostree, then restart:
+
+```bash
+rpm-ostree install ./lumikey-*.fc*.noarch.rpm
+systemctl reboot
+```
+
+After the restart, turn the service on for every user (rpm-ostree can't do this step for the package), then log out and back in and unplug and replug the keyboard once:
+
+```bash
+sudo systemctl --global enable lumikey.service
+```
+
+Remove it with `sudo systemctl --global disable lumikey.service`, then `rpm-ostree uninstall lumikey`, and restart. If OpenRGB is running, it can also control this keyboard, so close it (or remove the keyboard from it) while you use Lumikey, or the two will overwrite each other's colours.
+
+Tested on Fedora CoreOS 45, which uses the same rpm-ostree as Bazzite: the RPM is built in a Fedora container, layered, and run through the same tests as the other systems, and removal is checked in the next boot's deployment. It hasn't been tested on Bazzite itself yet.
+
 ### SteamOS (Steam Deck)
 
 SteamOS keeps its system files read-only, so Lumikey installs into your home folder with `install.sh`. In Desktop Mode, open Konsole:
