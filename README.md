@@ -94,7 +94,13 @@ rpm-ostree install ./lumikey-*.fc*.noarch.rpm
 systemctl reboot
 ```
 
-After the restart the service starts when you log in; unplug and replug the keyboard once. Remove it with `rpm-ostree uninstall lumikey` and restart. If OpenRGB is running, it can also control this keyboard, so close it (or remove the keyboard from it) while you use Lumikey, or the two will overwrite each other's colours.
+After the restart, turn the service on for every user (rpm-ostree can't do this step for the package), then log out and back in and unplug and replug the keyboard once:
+
+```bash
+sudo systemctl --global enable lumikey.service
+```
+
+Remove it with `sudo systemctl --global disable lumikey.service`, then `rpm-ostree uninstall lumikey`, and restart. If OpenRGB is running, it can also control this keyboard, so close it (or remove the keyboard from it) while you use Lumikey, or the two will overwrite each other's colours.
 
 Tested on Fedora CoreOS 45, which uses the same rpm-ostree as Bazzite: the RPM is built in a Fedora container, layered, and run through the same tests as the other systems, and removal is checked in the next boot's deployment. It hasn't been tested on Bazzite itself yet.
 

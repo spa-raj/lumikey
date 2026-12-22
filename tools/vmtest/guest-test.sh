@@ -196,15 +196,15 @@ if [ "$VM" = fedora-atomic ]; then
   run cli_list_keys "lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt"
   run udev_rule "udevadm verify /usr/lib/udev/rules.d/70-lumikey.rules"
   run unit_file "U 'systemd-analyze --user verify /usr/lib/systemd/user/lumikey.service'"
-  # rpm-ostree runs %post while it builds the new deployment, so the link the
-  # package makes lands in that deployment's default /etc (/usr/etc), which is
-  # merged into /etc at the next boot.
-  # The next boot's deployment is marked "(staged)" (or "(pending)" on older ostree).
+  # rpm-ostree runs the package's %post in a sandbox while it builds the next
+  # deployment, where `systemctl --global enable` has no effect (checked here and
+  # logged). The README tells Atomic users to run it themselves; test that command.
   ostree admin status 2>&1 | sed "s/^/OUT|ostree_status|/" >&3
   PEND=$(ostree admin status 2>/dev/null | awk '/\((staged|pending)\)/{print $2; exit}')
+  D=/ostree/deploy/fedora-coreos/deploy/$PEND
   log "pending_deployment|$PEND"
-  log "live_etc_link|$(test -L /etc/systemd/user/default.target.wants/lumikey.service && echo yes || echo no)"
-  run service_enabled_globally "test -n '$PEND' && D=/ostree/deploy/fedora-coreos/deploy/$PEND && { test -L \$D/usr/etc/systemd/user/default.target.wants/lumikey.service || test -L \$D/etc/systemd/user/default.target.wants/lumikey.service; } && echo enabled for all users from the next boot"
+  log "scriptlet_enabled_service|$( { test -L $D/usr/etc/systemd/user/default.target.wants/lumikey.service || test -L $D/etc/systemd/user/default.target.wants/lumikey.service || test -L /etc/systemd/user/default.target.wants/lumikey.service; } && echo yes || echo no)"
+  run service_enabled_globally "systemctl --global enable lumikey.service && test -L /etc/systemd/user/default.target.wants/lumikey.service && echo enabled for all users with the command in the README"
   if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
   # The service starts at login for every user; the tester's session started
   # before the package was layered, so start it once by hand.
@@ -216,7 +216,7 @@ if [ "$VM" = fedora-atomic ]; then
   run gui_screenshot "U 'cd lk && export XDG_CONFIG_HOME=/tmp/lkcfg GSK_RENDERER=cairo && timeout 90 xvfb-run -a -s \"-screen 0 1280x900x24\" python3 tools/shot.py /tmp/shot.png lighting -1 1180 860 dark' && test -s /tmp/shot.png"
   if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
   run unit_tests "U 'cd lk && python3 -m unittest discover -s tests 2>&1 | tail -15'"
-  run uninstall_pkg "set -o pipefail; rpm-ostree uninstall -y lumikey 2>&1 | tail -n 10"
+  run uninstall_pkg "set -o pipefail; systemctl --global disable lumikey.service && rpm-ostree uninstall -y lumikey 2>&1 | tail -n 10"
   # The removal takes effect in the next deployment; check that one.
   ostree admin status 2>&1 | sed "s/^/OUT|ostree_status|/" >&3
   NEXT=$(ostree admin status 2>/dev/null | awk '/\((staged|pending)\)/{print $2; exit}')
