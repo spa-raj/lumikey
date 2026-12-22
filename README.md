@@ -102,23 +102,46 @@ Tested on a SteamOS stand-in on every change: an Arch Linux VM with `/usr` mount
 
 ### NixOS and Nix
 
-On NixOS, add the module to your configuration. It installs Lumikey, its udev rule and the per-user service, and loads uinput for macros:
+On NixOS with flakes, add Lumikey as a flake input and enable its module. It installs Lumikey, its udev rule and the per-user service, and loads uinput for macros:
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    lumikey.url = "github:spa-raj/lumikey";
+  };
+
+  outputs = { nixpkgs, lumikey, ... }: {
+    nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        lumikey.nixosModules.default
+        { programs.lumikey.enable = true; }
+      ];
+    };
+  };
+}
+```
+
+Without flakes, import `packaging/nix/module.nix` directly from a release tarball (replace `<version>` with the latest release tag):
 
 ```nix
 # configuration.nix
 { ... }:
 let
-  lumikey = builtins.fetchTarball "https://github.com/spa-raj/lumikey/archive/refs/tags/v0.5.0.tar.gz";
+  lumikey = builtins.fetchTarball "https://github.com/spa-raj/lumikey/archive/refs/tags/v<version>.tar.gz";
 in {
   imports = [ "${lumikey}/packaging/nix/module.nix" ];
   programs.lumikey.enable = true;
 }
 ```
 
-Then `sudo nixos-rebuild switch` and log out and back in. To build it with Nix on another distribution, from a clone:
+Then `sudo nixos-rebuild switch` and log out and back in. To build or run it with Nix on another distribution:
 
 ```bash
-nix-build -E 'with import <nixpkgs> { }; callPackage ./packaging/nix/package.nix { }'
+nix build github:spa-raj/lumikey
 ./result/bin/lumikey --version
 ```
 

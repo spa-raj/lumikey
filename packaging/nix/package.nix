@@ -28,7 +28,7 @@ stdenvNoCC.mkDerivation {
     src = ../..;
     filter = path: type:
       let base = baseNameOf path; in
-      !(builtins.elem base [ ".git" "dist" "__pycache__" "result" ]);
+      !(builtins.elem base [ ".git" ".vmtest-results" "dist" "__pycache__" "result" ]);
   };
 
   nativeBuildInputs = [ gobject-introspection wrapGAppsHook4 makeWrapper ];

@@ -18,11 +18,17 @@ let
   };
   c = sys.config;
   pkg = c.programs.lumikey.package;
-in
-pkgs.writeText "lumikey-module-check.json" (builtins.toJSON {
   inSystemPackages = builtins.elem pkg c.environment.systemPackages;
   inUdevPackages = builtins.elem pkg c.services.udev.packages;
   inSystemdPackages = builtins.elem pkg c.systemd.packages;
   userServiceWantedBy = c.systemd.user.services.lumikey.wantedBy;
   kernelModules = c.boot.kernelModules;
+in
+assert inSystemPackages;
+assert inUdevPackages;
+assert inSystemdPackages;
+assert builtins.elem "default.target" userServiceWantedBy;
+assert builtins.elem "uinput" kernelModules;
+pkgs.writeText "lumikey-module-check.json" (builtins.toJSON {
+  inherit inSystemPackages inUdevPackages inSystemdPackages userServiceWantedBy kernelModules;
 })
