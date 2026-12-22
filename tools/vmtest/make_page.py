@@ -12,13 +12,15 @@ DISTROS = [("ubuntu-26.04", "Ubuntu 26.04 LTS"), ("ubuntu-24.04", "Ubuntu 24.04 
            ("mint-22.3", "Linux Mint 22.3"), ("mint-27", "Linux Mint 27"),
            ("pop-24.04", "Pop!_OS 24.04"), ("pop-26.04", "Pop!_OS 26.04"),
            ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1"),
-           ("nix-flake", "Nix (on Ubuntu)"), ("lmde-7", "LMDE 7"), ("kde-neon", "KDE neon")]
+           ("nix-flake", "Nix (on Ubuntu)"), ("fedora-atomic", "Fedora Atomic (Bazzite stand-in)"), ("lmde-7", "LMDE 7"), ("kde-neon", "KDE neon")]
 TESTS = {
     "apt_update": "Package lists update", "pm_refresh": "Package lists update",
     "build_pkg": "Build the package from source", "install_pkg": "Install the package",
     "namcap_lint": "namcap package check", "rpmlint_check": "rpmlint package check",
     "service_enabled_globally": "Service turned on for all users",
     "service_running_after_install": "Service running right after install",
+    "usr_readonly": "/usr is read-only", "gui_deps": "Layer a virtual screen for the app test",
+    "uninstall_pkg": "rpm-ostree uninstall", "removed_in_next_deployment": "Gone from the next boot",
     "install_nix": "Install Nix", "nix_build": "Build with Nix (runs the unit tests)",
     "module_eval": "NixOS module sets everything", "nix_flake_check": "nix flake check",
     "unit_file": "User service file is valid", "native_app": "Native app opens", "removal": "Removed cleanly",

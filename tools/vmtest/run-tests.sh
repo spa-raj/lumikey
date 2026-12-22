@@ -27,6 +27,7 @@ DISTROS=(
  "zorin-18|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
  "elementary-8|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
  "lmde-7|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2|derived"
+ "fedora-atomic|https://builds.coreos.fedoraproject.org/prod/streams/stable/builds/45.20261201.3.2/x86_64/fedora-coreos-45.20261201.3.2-qemu.x86_64.qcow2.xz|ignition"
  "nix-flake|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
  "kde-neon|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
 )
@@ -63,6 +64,7 @@ for entry in "${DISTROS[@]}"; do
   fi
   say "$name: downloading image"
   if ! curl -fsSL --retry 3 -o base.img "$url"; then say "$name: download failed"; echo "SKIPPED download failed" > "results/$name.log"; rm -f base.img; continue; fi
+  if [[ "$url" == *.xz ]]; then mv base.img base.img.xz && xz -dc base.img.xz > base.img && rm -f base.img.xz; fi
   fmt=$(qemu-img info --output=json base.img | python3 -c 'import sys,json;print(json.load(sys.stdin)["format"])')
   qemu-img create -q -f qcow2 -b base.img -F "$fmt" disk.qcow2 12G
   mkdir -p "seed/$name"
@@ -75,6 +77,23 @@ runcmd:
   - [ bash, -c, "curl -fsS http://10.0.2.2:$PORT/guest-test.sh -o /root/guest-test.sh && bash /root/guest-test.sh $name $setup_flag" ]
 UD
   : > "seed/$name/vendor-data"
+  # Fedora CoreOS reads Ignition, not cloud-init: a unit that runs the tests,
+  # with automatic updates (and their reboots) turned off.
+  fwcfg=()
+  if [ "${kind:-}" = ignition ]; then
+    python3 - "$name" "$PORT" > "seed/$name/config.ign" <<'IGN'
+import json, sys
+name, port = sys.argv[1], sys.argv[2]
+unit = ("[Unit]\nAfter=network-online.target\nWants=network-online.target\n"
+        "[Service]\nType=oneshot\nExecStart=/bin/bash -c 'curl -fsS http://10.0.2.2:%s/guest-test.sh"
+        " -o /var/tmp/guest-test.sh && bash /var/tmp/guest-test.sh %s'\n"
+        "[Install]\nWantedBy=multi-user.target\n") % (port, name)
+print(json.dumps({"ignition": {"version": "3.4.0"},
+                  "systemd": {"units": [{"name": "zincati.service", "mask": True},
+                                        {"name": "lumikey-test.service", "enabled": True, "contents": unit}]}}))
+IGN
+    fwcfg=(-fw_cfg "name=opt/com.coreos/config,file=$W/seed/$name/config.ign")
+  fi
   rm -f "seed/$name/setup.sh"; [ "${kind:-}" = derived ] && cp "$H/setup/$name.sh" "seed/$name/setup.sh"
   say "$name: booting VM (${RAM_MB}MB RAM, $CPUS CPUs); free RAM $(free_ram)MB, disk $(free_disk)MB"
   start=$(date +%s)
@@ -83,6 +102,7 @@ UD
     -drive file=disk.qcow2,if=virtio \
     -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
     -smbios "type=1,serial=ds=nocloud-net;s=http://10.0.2.2:$PORT/$name/" \
+    "${fwcfg[@]}" \
     -serial file:"results/$name.console.log" -serial file:"results/$name.log"
   rc=$?
   say "$name: VM exited rc=$rc after $(( ($(date +%s)-start)/60 )) min"
