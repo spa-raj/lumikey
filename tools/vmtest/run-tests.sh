@@ -26,6 +26,8 @@ DISTROS=(
  "pop-26.04|https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img|derived"
  "zorin-18|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
  "elementary-8|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
+ "lmde-7|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2|derived"
+ "kde-neon|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
 )
 say(){ echo "$(date '+%F %T') $*" | tee -a "$W/run.log"; }
 free_ram(){ awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }

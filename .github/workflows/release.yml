@@ -56,7 +56,7 @@ jobs:
             install: dnf -y install rpm-build rpmlint python3 python3-gobject gtk4 libadwaita tar gzip gh
             dist: ""
           - image: opensuse/tumbleweed
-            install: for i in 1 2 3; do zypper -n --gpg-auto-import-keys refresh && break; echo "refresh failed, retrying"; sleep 20; done; zypper -n install rpm-build rpmlint python3 python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 tar gzip gh
+            install: ok=0; for i in 1 2 3 4 5; do if zypper -n --gpg-auto-import-keys refresh > /tmp/zr.txt 2>&1; then rc=0; else rc=$?; fi; cat /tmp/zr.txt; if [ "$rc" -eq 0 ] && ! grep -q "not been refreshed" /tmp/zr.txt; then ok=1; break; fi; echo "refresh failed or incomplete (rc=$rc), retrying"; if [ "$i" -lt 5 ]; then sleep 30; fi; done; [ "$ok" -eq 1 ] || exit 1; zypper -n install rpm-build rpmlint python3 python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 tar gzip gh
             dist: .suse
     container: ${{ matrix.image }}
     steps:
