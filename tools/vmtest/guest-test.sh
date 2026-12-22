@@ -14,8 +14,23 @@ log "os|$PRETTY_NAME"
 log "kernel|$(uname -r)"
 log "python|$(python3 -V 2>&1)"
 log "systemd|$(systemctl --version | head -1)"
-TAG=v0.4.0
+TAG=v0.4.1
 run apt_update "apt-get update -q"
+VM=${1:-}           # the test name, e.g. mint-22.3 (the hostname can't hold dots)
+NEEDS_SETUP=${2:-}  # "needs-setup" when this test stands in for an Ubuntu-based distribution
+if [ "$NEEDS_SETUP" = needs-setup ]; then
+  # Without the distribution's own packages this would only be another Ubuntu test,
+  # so stop here rather than report it as a pass.
+  if ! curl -fsS -o /root/setup.sh "http://10.0.2.2:8765/$VM/setup.sh"; then
+    r derivative_setup FAIL "setup script for $VM could not be downloaded; tests stopped"
+    echo "ALLDONE" >&3; sync; poweroff; exit 1
+  fi
+  if ! run derivative_setup "set -o pipefail; bash /root/setup.sh 2>&1 | tail -n 25"; then
+    r tests_stopped FAIL "distribution setup failed, so the remaining tests were not run"
+    echo "ALLDONE" >&3; sync; poweroff; exit 1
+  fi
+  ( . /etc/os-release; log "os_after_setup|$PRETTY_NAME" )
+fi
 log "libadwaita_candidate|$(apt-cache policy gir1.2-adw-1 | awk '/Candidate/{print $2}')"
 log "gtk4_candidate|$(apt-cache policy gir1.2-gtk-4.0 | awk '/Candidate/{print $2}')"
 if curl -fsS -o /tmp/lumikey.deb http://10.0.2.2:8765/lumikey.deb 2>/dev/null; then
@@ -81,6 +96,11 @@ run build_deb "U 'cd lk && bash packaging/deb/build.sh >/dev/null && ls dist/'"
 if [ $INSTALLED = 1 ]; then
   run purge "apt-get purge -y -q lumikey > /tmp/purge.log 2>&1; cat /tmp/purge.log | grep -i -e lumikey -e warning; ! grep -qi \"not empty\" /tmp/purge.log && ! test -e /usr/lib/lumikey && ! test -e /usr/bin/lumikey && ! test -e /usr/lib/udev/rules.d/70-lumikey.rules && echo removed cleanly, nothing left behind"
 fi
+for p in libadwaita-1-0 gir1.2-adw-1 libgtk-4-1 python3-gi systemd udev; do
+  v=$(dpkg-query -W -f='${Version}' $p 2>/dev/null) || continue
+  o=$(apt-cache policy $p | awk '/\*\*\*/{getline; print $2}' | sed 's#https\?://##')
+  log "pkg_$p|$v (${o:-local})"
+done
 echo "ALLDONE" >&3
 sync
 poweroff
