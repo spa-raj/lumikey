@@ -193,7 +193,7 @@ if [ "$VM" = fedora-atomic ]; then
   run files "test -x /usr/bin/lumikey && test -d /usr/lib/lumikey/lumikey && test -f /usr/lib/udev/rules.d/70-lumikey.rules && test -f /usr/lib/modules-load.d/lumikey.conf && test -f /usr/lib/systemd/user/lumikey.service && test -f /usr/share/applications/io.github.spa_raj.Lumikey.desktop && echo files in place"
   run usr_readonly "! touch /usr/.lumikey-write-test 2>/dev/null && echo /usr is read-only"
   run cli_version "lumikey --version"
-  run cli_list_keys "lumikey list-keys | head -5"
+  run cli_list_keys "lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt"
   run udev_rule "udevadm verify /usr/lib/udev/rules.d/70-lumikey.rules"
   run unit_file "U 'systemd-analyze --user verify /usr/lib/systemd/user/lumikey.service'"
   # rpm-ostree runs %post while it builds the new deployment, so the link the
@@ -211,7 +211,7 @@ if [ "$VM" = fedora-atomic ]; then
   run service_start "U 'systemctl --user daemon-reload && systemctl --user start lumikey.service' && sleep 10 && U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
   run cli_status "U 'lumikey status'"
-  run web_panel "U 'curl -fsS http://127.0.0.1:47271/ | grep -qi lumikey && echo browser panel served'"
+  run web_panel "U 'curl -fsS -o /tmp/panel.html http://127.0.0.1:47271/ && grep -qi lumikey /tmp/panel.html && echo browser panel served'"
   run gui_deps "set -o pipefail; rpm-ostree install -y --apply-live --idempotent xorg-x11-server-Xvfb xorg-x11-xauth 2>&1 | tail -n 5"
   run gui_screenshot "U 'cd lk && export XDG_CONFIG_HOME=/tmp/lkcfg GSK_RENDERER=cairo && timeout 90 xvfb-run -a -s \"-screen 0 1280x900x24\" python3 tools/shot.py /tmp/shot.png lighting -1 1180 860 dark' && test -s /tmp/shot.png"
   if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
