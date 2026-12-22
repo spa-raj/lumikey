@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: dnf -y install rpm-build rpmlint python3 python3-gobject gtk4 libadwaita tar gzip
       - run: packaging/rpm/build-from-checkout.sh
-      - run: rpmlint -r packaging/rpm/lumikey.rpmlintrc dist/*.rpm | tee rpmlint.txt && grep -q " 0 errors" rpmlint.txt
+      - run: rpmlint dist/*.rpm | tee rpmlint.txt && grep -q " 0 errors" rpmlint.txt
 
   opensuse-package:
     runs-on: ubuntu-24.04

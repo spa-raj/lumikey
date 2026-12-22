@@ -39,7 +39,7 @@ Recommends:     xdg-utils
 # The GTK app needs libadwaita 1.5 (older versions get the browser panel).
 # GTK and libadwaita are used through GObject introspection. openSUSE ships the
 # typelibs separately and provides typelib(...) capabilities; Fedora ships them in
-# gtk4 and libadwaita themselves (lumikey.rpmlintrc explains the rpmlint filter).
+# gtk4 and libadwaita themselves.
 
 # The app lives in /usr/lib/lumikey and is started by /usr/bin/lumikey; don't
 # byte-compile it at build time (Python writes its own cache at runtime and the

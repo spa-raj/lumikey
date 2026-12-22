@@ -1,5 +1,0 @@
-# Lumikey is pure Python and uses GTK 4 and libadwaita through GObject
-# introspection, so nothing links against them and rpm can't find the dependency
-# by itself. On Fedora the typelibs are inside the gtk4 and libadwaita packages,
-# so the package has to require them by name.
-addFilter("explicit-lib-dependency libadwaita")

@@ -112,11 +112,9 @@ case $FAM in
     run build_pkg "U 'set -eo pipefail; mkdir -p rpmbuild/SOURCES && tar -czf rpmbuild/SOURCES/lumikey-$VER.tar.gz --transform s#^lk#lumikey-$VER# lk && rpmbuild -bb --define \"_topdir \$HOME/rpmbuild\" --define \"lk_version $VER\" lk/packaging/rpm/lumikey.spec 2>&1 | tail -n 15 && ls rpmbuild/RPMS/noarch/'"
     PKGFILE=$(ls /home/tester/rpmbuild/RPMS/noarch/lumikey-*.rpm 2>/dev/null | head -1)
     if [ -n "$PKGFILE" ]; then
-      # Fedora needs the filter in lumikey.rpmlintrc; openSUSE's rpmlint rejects unused filters.
-      RC=; [ $FAM = fedora ] && RC="-r /home/tester/lk/packaging/rpm/lumikey.rpmlintrc"
       # rpmlint's exit code depends on the distribution's badness threshold, so also
       # require "0 errors" in its summary.
-      if command -v rpmlint >/dev/null; then run rpmlint_check "set -o pipefail; rpmlint $RC $PKGFILE | tee /tmp/rpmlint.txt; grep -q ' 0 errors' /tmp/rpmlint.txt"
+      if command -v rpmlint >/dev/null; then run rpmlint_check "set -o pipefail; rpmlint $PKGFILE | tee /tmp/rpmlint.txt; grep -q ' 0 errors' /tmp/rpmlint.txt"
       else r rpmlint_check SKIP "rpmlint is not installed"; fi
     fi ;;
 esac
