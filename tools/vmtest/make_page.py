@@ -27,6 +27,10 @@ TESTS = {
     "build_deb": "Build .deb from source", "web_panel": "Browser panel is served",
     "ui_fallback": "lumikey ui opens the browser panel", "purge": "Uninstall cleanly",
 }
+# Stand-ins for Ubuntu-based distributions: they only count once their setup passed.
+DERIVED = {"mint-22.3", "mint-27", "pop-24.04", "pop-26.04", "zorin-18", "elementary-8"}
+# Markers that explain a stop rather than test something; shown, but not scored.
+NOT_SCORED = {"tests_stopped"}
 PLANNED = ["install_deb", "files", "cli_version", "udev_rule", "uinput", "service_start", "web_panel",
            "unit_tests", "sim_static", "sim_effect", "gui_screenshot", "build_deb", "purge"]
 e = html.escape
@@ -75,7 +79,9 @@ def state(r, name, running):
         return "skip", "Skipped"
     if not r["done"]:
         return ("running", "Running now") if name == running else ("fail", "Didn't finish")
-    fails = [t for t, s, _ in r["res"] if s == "FAIL"]
+    fails = [t for t, s, _ in r["res"] if s == "FAIL" and t not in NOT_SCORED]
+    if name in DERIVED and not any(t == "derivative_setup" and s == "PASS" for t, s, _ in r["res"]):
+        return "fail", "Setup not verified"
     if any(t in ("install_deb", "download_deb") for t in fails):
         return "fail", "Doesn't install"
     return ("fail", f"{len(fails)} failed") if fails else ("pass", "All passed")
@@ -86,6 +92,9 @@ def main():
     running = sys.argv[sys.argv.index("--running") + 1] if "--running" in sys.argv else None
     updated = sys.argv[sys.argv.index("--updated") + 1] if "--updated" in sys.argv else ""
     only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
+    unknown = set(only or []) - {n for n, _ in DISTROS}
+    if unknown:
+        raise SystemExit(f"unknown distribution in --only: {', '.join(sorted(unknown))}")
     distros = [x for x in DISTROS if not only or x[0] in only]
     rows, cards = [], []
     counts = {"pass": 0, "fail": 0, "skip": 0, "queued": 0, "running": 0}
@@ -94,8 +103,8 @@ def main():
         st, txt = state(r, name, running)
         counts[st] += 1
         res = r["res"] if r and "res" in r else []
-        n_pass = sum(s == "PASS" for _, s, _ in res)
-        n_tot = sum(s in ("PASS", "FAIL") for _, s, _ in res)
+        n_pass = sum(s == "PASS" for t, s, _ in res if t not in NOT_SCORED)
+        n_tot = sum(s in ("PASS", "FAIL") for t, s, _ in res if t not in NOT_SCORED)
         pct = round(100 * n_pass / n_tot) if n_tot else 0
         score = f"{n_pass}/{n_tot}" if n_tot else "–"
         rows.append(f'<a class="row {st}" href="#{name}"><span class="dot"></span>'
@@ -135,7 +144,10 @@ def main():
                      f'<em>{e(txt)}</em></h3>{"".join(body)}</section>')
 
     finished = counts["pass"] + counts["fail"] + counts["skip"]
-    if finished == 0:
+    if finished == 0 and counts["running"]:
+        title = "Tests are running"
+        lede = f"{len(distros)} systems, one VM at a time."
+    elif finished == 0:
         title = "Tests haven't started yet"
         lede = f"{len(distros)} systems, one VM at a time."
     elif counts["queued"] or counts["running"]:

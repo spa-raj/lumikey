@@ -17,6 +17,9 @@ for f in sorted(glob.glob(os.path.join(d, "*.log"))):
     for t, s, n in res:
         print(f"| {t} | {s} | {n} |")
     fails = [t for t, s, _ in res if s == "FAIL"]
+    derived = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup", name + ".sh"))
+    if derived and not any(t == "derivative_setup" and s == "PASS" for t, s, _ in res):
+        print("\n**Not verified: this distribution's own packages were never set up, so these results are not evidence for it.**")
     if not any(l == "ALLDONE" for l in lines):
         print("\n**Tests did not finish (VM timed out or crashed).**")
     for t in fails:
