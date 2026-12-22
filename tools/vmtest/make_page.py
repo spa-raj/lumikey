@@ -11,7 +11,8 @@ DISTROS = [("ubuntu-26.04", "Ubuntu 26.04 LTS"), ("ubuntu-24.04", "Ubuntu 24.04 
            ("steamos-sim", "SteamOS (stand-in)"),
            ("mint-22.3", "Linux Mint 22.3"), ("mint-27", "Linux Mint 27"),
            ("pop-24.04", "Pop!_OS 24.04"), ("pop-26.04", "Pop!_OS 26.04"),
-           ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1")]
+           ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1"),
+           ("lmde-7", "LMDE 7"), ("kde-neon", "KDE neon")]
 TESTS = {
     "apt_update": "Package lists update", "pm_refresh": "Package lists update",
     "build_pkg": "Build the package from source", "install_pkg": "Install the package",
@@ -37,7 +38,7 @@ TESTS = {
     "ui_fallback": "lumikey ui opens the browser panel", "purge": "Uninstall cleanly",
 }
 # Stand-ins for Ubuntu-based distributions: they only count once their setup passed.
-DERIVED = {"mint-22.3", "mint-27", "pop-24.04", "pop-26.04", "zorin-18", "elementary-8"}
+DERIVED = {"mint-22.3", "mint-27", "pop-24.04", "pop-26.04", "zorin-18", "elementary-8", "lmde-7", "kde-neon"}
 # Markers that explain a stop rather than test something; shown, but not scored.
 NOT_SCORED = {"tests_stopped"}
 PLANNED = ["install_deb", "files", "cli_version", "udev_rule", "uinput", "service_start", "web_panel",
