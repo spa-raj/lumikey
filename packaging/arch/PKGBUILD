@@ -1,6 +1,6 @@
 # Maintainer: Sparsh Raj <sparsh.raj30@gmail.com>
 pkgname=lumikey
-pkgver=0.4.1
+pkgver=0.5.0
 pkgrel=1
 pkgdesc="RGB lighting, effects and macros for the HP OMEN Sequencer keyboard"
 arch=('any')

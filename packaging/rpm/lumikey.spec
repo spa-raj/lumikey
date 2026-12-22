@@ -1,6 +1,6 @@
 # RPM package for Fedora and openSUSE. Build from a source tarball:
-#   rpmbuild -bb --define "lk_version 0.4.1" packaging/rpm/lumikey.spec
-%global lk_ver %{?lk_version}%{!?lk_version:0.4.1}
+#   rpmbuild -bb --define "lk_version 0.5.0" packaging/rpm/lumikey.spec
+%global lk_ver %{?lk_version}%{!?lk_version:0.5.0}
 
 Name:           lumikey
 Version:        %{lk_ver}
@@ -108,5 +108,9 @@ command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules >/dev/null 
 %{_mandir}/man1/lumikey.1*
 
 %changelog
+* Tue Dec 22 2026 Sparsh Raj <sparsh.raj30@gmail.com> - 0.5.0-1
+- Start the service for logged-in users on a first install
+- Require libadwaita 1.5 or newer
+
 * Tue Dec 22 2026 Sparsh Raj <sparsh.raj30@gmail.com> - 0.4.1-1
 - First RPM package

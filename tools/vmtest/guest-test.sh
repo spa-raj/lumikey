@@ -26,7 +26,7 @@ log "family|$FAM"
 log "kernel|$(uname -r)"
 log "python|$(python3 -V 2>&1)"
 log "systemd|$(systemctl --version | head -1)"
-TAG=v0.4.1
+TAG=v0.5.0
 VM=${1:-}           # the test name, e.g. mint-22.3 (the hostname can't hold dots)
 NEEDS_SETUP=${2:-}  # "needs-setup" when this test stands in for another distribution
 
@@ -73,6 +73,15 @@ TUID=$(id -u tester)
 for i in $(seq 60); do [ -S /run/user/$TUID/bus ] && break; sleep 1; done
 U(){ runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/$TUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TUID/bus HOME=/home/tester bash -o pipefail -c "cd ~; $*"; }
 export -f U; export TUID FAM TAG
+# Checks a udev rules file: `udevadm verify` where systemd has it (255+), otherwise
+# makes udev parse every rule (udevadm test) and fails on any complaint about this file.
+check_rule(){
+  if udevadm verify --help >/dev/null 2>&1; then udevadm verify "$1"; return; fi
+  local out; out=$(udevadm test --action=add /sys/class/mem/null 2>&1)
+  printf '%s\n' "$out" | grep -i "$(basename "$1")" || { echo "udev did not read $1"; return 1; }
+  ! printf '%s\n' "$out" | grep -iE "$(basename "$1").*(invalid|error|unknown|fail|ignor)"
+}
+export -f check_rule
 
 get_source(){
   if curl -fsS -o /tmp/lk-src.tgz http://10.0.2.2:8765/lk-src.tgz 2>/dev/null; then
@@ -97,7 +106,7 @@ if [ "$VM" = steamos-sim ]; then
   run files "U 'test -x ~/.local/bin/lumikey && test -f ~/.config/systemd/user/lumikey.service && test -f ~/.local/share/applications/io.github.spa_raj.Lumikey.desktop' && test -f /etc/udev/rules.d/70-lumikey.rules && test -f /etc/modules-load.d/lumikey-uinput.conf && echo installed in the home folder and /etc"
   run cli_version "U '~/.local/bin/lumikey --version'"
   run cli_list_keys "U '~/.local/bin/lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt'"
-  if udevadm verify --help >/dev/null 2>&1; then run udev_rule "udevadm verify /etc/udev/rules.d/70-lumikey.rules"; else r udev_rule SKIP "udevadm verify not in this systemd"; fi
+  run udev_rule "check_rule /etc/udev/rules.d/70-lumikey.rules"
   if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
   run service_start "sleep 15; U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
@@ -235,10 +244,13 @@ case $FAM in
   deb)
     log "libadwaita_candidate|$(apt-cache policy gir1.2-adw-1 | awk '/Candidate/{print $2}')"
     log "gtk4_candidate|$(apt-cache policy gir1.2-gtk-4.0 | awk '/Candidate/{print $2}')"
-    if curl -fsS -o /tmp/lumikey.deb http://10.0.2.2:8765/lumikey.deb 2>/dev/null; then
-      r download_deb PASS "local build from the host"; log "deb|local build"
+    # Debian 12's libadwaita is too old for the app, so it gets its own build.
+    DEBNAME=lumikey.deb; RELNAME=lumikey_${TAG#v}_all.deb
+    if [ "$ID" = debian ] && [ "${VERSION_ID:-}" = 12 ]; then DEBNAME=lumikey-deb12.deb; RELNAME=lumikey_${TAG#v}-deb12_all.deb; fi
+    if curl -fsS -o /tmp/lumikey.deb http://10.0.2.2:8765/$DEBNAME 2>/dev/null; then
+      r download_deb PASS "local build from the host ($DEBNAME)"; log "deb|local build $DEBNAME"
     else
-      run download_deb "curl -fsSL -o /tmp/lumikey.deb https://github.com/spa-raj/lumikey/releases/download/$TAG/lumikey_${TAG#v}_all.deb"; log "deb|release $TAG"
+      run download_deb "curl -fsSL -o /tmp/lumikey.deb https://github.com/spa-raj/lumikey/releases/download/$TAG/$RELNAME"; log "deb|release $TAG $RELNAME"
     fi
     PKGFILE=/tmp/lumikey.deb ;;
   arch)
@@ -278,7 +290,7 @@ if [ -n "$PKGFILE" ] && [ -s "$PKGFILE" ] && run $INSTALL_ID "$INSTALL_CMD"; the
   run files "test -x /usr/bin/lumikey && test -f /usr/lib/udev/rules.d/70-lumikey.rules && test -f /usr/lib/systemd/user/lumikey.service && test -f /usr/share/applications/io.github.spa_raj.Lumikey.desktop && test -f /usr/lib/modules-load.d/lumikey.conf && echo all files present"
   run cli_version "lumikey --version"
   run cli_list_keys "lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt"
-  if udevadm verify --help >/dev/null 2>&1; then run udev_rule "udevadm verify /usr/lib/udev/rules.d/70-lumikey.rules"; else r udev_rule SKIP "udevadm verify not in this systemd"; fi
+  run udev_rule "check_rule /usr/lib/udev/rules.d/70-lumikey.rules"
   run unit_verify "systemd-analyze --user verify /usr/lib/systemd/user/lumikey.service 2>&1 | grep -v -i 'not found\|bus' ; true"
   run service_enabled_globally "test -L /etc/systemd/user/default.target.wants/lumikey.service && echo enabled for all users by the package"
   if ! modprobe uinput 2>/dev/null && [ $FAM = suse ]; then

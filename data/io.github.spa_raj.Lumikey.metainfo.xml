@@ -30,6 +30,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.0" date="2026-12-22">
+      <description><p>Packages for Arch Linux, Fedora, openSUSE and Nix, and install steps for SteamOS and Fedora Atomic systems such as Bazzite. Every supported system is tested in a virtual machine before release. The background service now starts straight after a first install.</p></description>
+    </release>
     <release version="0.4.1" date="2026-12-22">
       <description><p>Uninstalling no longer leaves an empty folder behind. A separate build for Debian 12, whose libadwaita is too old for the app, opens the browser panel instead.</p></description>
     </release>

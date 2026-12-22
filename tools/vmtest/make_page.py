@@ -8,11 +8,12 @@ DISTROS = [("ubuntu-26.04", "Ubuntu 26.04 LTS"), ("ubuntu-24.04", "Ubuntu 24.04 
            ("debian-13", "Debian 13 (trixie)"), ("debian-12", "Debian 12 (bookworm)"),
            ("debian-sid", "Debian sid (unstable)"),
            ("arch", "Arch Linux"), ("fedora-45", "Fedora 45"), ("opensuse-tw", "openSUSE Tumbleweed"),
-           ("steamos-sim", "SteamOS (stand-in)"),
            ("mint-22.3", "Linux Mint 22.3"), ("mint-27", "Linux Mint 27"),
+           ("lmde-7", "Linux Mint Debian Edition 7"),
            ("pop-24.04", "Pop!_OS 24.04"), ("pop-26.04", "Pop!_OS 26.04"),
-           ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1"),
-           ("nix-flake", "Nix (on Ubuntu)"), ("fedora-atomic", "Fedora Atomic (Bazzite stand-in)"), ("lmde-7", "LMDE 7"), ("kde-neon", "KDE neon")]
+           ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1"), ("kde-neon", "KDE neon"),
+           ("steamos-sim", "SteamOS (stand-in)"), ("nix-flake", "NixOS / Nix"),
+           ("fedora-atomic", "Bazzite / Fedora Atomic (stand-in)")]
 TESTS = {
     "apt_update": "Package lists update", "pm_refresh": "Package lists update",
     "build_pkg": "Build the package from source", "install_pkg": "Install the package",
@@ -208,7 +209,7 @@ h1{font-stretch:112%;font-weight:800;font-size:clamp(34px,9vw,52px);line-height:
 .bar{grid-area:b;height:8px;background:var(--line)}.bar i{display:block;height:100%;background:var(--c)}
 .upd{font-size:13px;color:var(--mut);margin:10px 0 0}
 </style>
-<header><p class="k">Lumikey v0.4.1 · VM tests</p><h1>{TITLE}</h1><p class="lede">{LEDE}</p></header>
+<header><p class="k">Lumikey v0.5.0 · VM tests</p><h1>{TITLE}</h1><p class="lede">{LEDE}</p></header>
 <nav class="board" aria-label="Systems">{ROWS}</nav>
 <p class="upd">{UPDATED}</p>
 <details class="planbox"><summary>What each system is tested on</summary>{PLAN}</details>
