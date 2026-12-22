@@ -28,3 +28,21 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" dist/*.deb --title "Lumikey ${GITHUB_REF_NAME#v}" --generate-notes
           fi
+
+  arch:
+    needs: deb
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pacman -Syu --noconfirm python python-gobject gtk4 libadwaita namcap github-cli
+      - run: packaging/arch/build-from-checkout.sh
+      - run: namcap dist/*.pkg.tar.zst
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          gh release upload "$GITHUB_REF_NAME" dist/*.pkg.tar.zst --clobber

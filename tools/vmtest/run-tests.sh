@@ -12,6 +12,8 @@ DISTROS=(
  "debian-13|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
  "debian-12|https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
  "debian-sid|https://cloud.debian.org/images/cloud/sid/daily/latest/debian-sid-genericcloud-amd64-daily.qcow2"
+ # Other package formats: the guest builds the package from source with the distribution's tools
+ "arch|https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2"
  # Ubuntu-based distributions ("derived"): an Ubuntu cloud image plus setup/<name>.sh,
  # which adds that distribution's own package repositories (none of them publish cloud
  # images). A derived entry without its setup file is recorded as a failure.
@@ -28,6 +30,9 @@ free_disk(){ df -Pm "$W" | awk 'NR==2{print $4}'; }
 
 cp "$H/guest-test.sh" "$W/seed/guest-test.sh"
 rm -f "$W/seed/lumikey.deb"; [ -n "${LOCAL_DEB:-}" ] && cp "$LOCAL_DEB" "$W/seed/lumikey.deb"
+# Source tree the guest builds packages from: the checkout these scripts live in,
+# unless LOCAL_SRC names another one. (Released tags can't build newer packaging.)
+LOCAL_SRC="${LOCAL_SRC:-$(cd "$H/../.." && pwd)}"
 rm -f "$W/seed/lk-src.tgz"; [ -n "${LOCAL_SRC:-}" ] && tar -czf "$W/seed/lk-src.tgz" -C "$LOCAL_SRC" --exclude=.git --exclude=dist --exclude=__pycache__ --exclude=.vmtest-results .
 python3 -m http.server $PORT --bind 127.0.0.1 --directory "$W/seed" >"$W/http.log" 2>&1 &
 HTTP=$!; trap 'kill $HTTP 2>/dev/null' EXIT
