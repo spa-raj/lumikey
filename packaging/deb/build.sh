@@ -58,15 +58,20 @@ CTRL
 cat > "$ROOT/DEBIAN/postinst" <<'POST'
 #!/bin/sh
 set -e
-# Runs systemctl --user for one logged-in user. `-M user@` needs support Debian
-# doesn't install by default, so fall back to the user's own session bus.
+# Runs systemctl --user for one logged-in user. `-M user@` needs a user D-Bus
+# socket that stock Debian doesn't always have, so fall back to runuser using
+# the user's session bus or systemd's private socket.
 user_ctl() {
   u=$1; shift
   systemctl --user -M "$u@" "$@" >/dev/null 2>&1 && return 0
   uid=$(id -u "$u" 2>/dev/null) || return 0
-  [ -S "/run/user/$uid/bus" ] || return 0
-  runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    systemctl --user "$@" >/dev/null 2>&1 || true
+  if [ -S "/run/user/$uid/bus" ]; then
+    runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      systemctl --user "$@" >/dev/null 2>&1 || true
+  elif [ -S "/run/user/$uid/systemd/private" ]; then
+    runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+      systemctl --user "$@" >/dev/null 2>&1 || true
+  fi
 }
 if [ "$1" = "configure" ]; then
   modprobe uinput 2>/dev/null || true
@@ -86,15 +91,20 @@ POST
 cat > "$ROOT/DEBIAN/prerm" <<'PRE'
 #!/bin/sh
 set -e
-# Runs systemctl --user for one logged-in user. `-M user@` needs support Debian
-# doesn't install by default, so fall back to the user's own session bus.
+# Runs systemctl --user for one logged-in user. `-M user@` needs a user D-Bus
+# socket that stock Debian doesn't always have, so fall back to runuser using
+# the user's session bus or systemd's private socket.
 user_ctl() {
   u=$1; shift
   systemctl --user -M "$u@" "$@" >/dev/null 2>&1 && return 0
   uid=$(id -u "$u" 2>/dev/null) || return 0
-  [ -S "/run/user/$uid/bus" ] || return 0
-  runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    systemctl --user "$@" >/dev/null 2>&1 || true
+  if [ -S "/run/user/$uid/bus" ]; then
+    runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      systemctl --user "$@" >/dev/null 2>&1 || true
+  elif [ -S "/run/user/$uid/systemd/private" ]; then
+    runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+      systemctl --user "$@" >/dev/null 2>&1 || true
+  fi
 }
 # Python writes __pycache__ folders under /usr/lib/lumikey at runtime. dpkg doesn't
 # know about them, so remove them here or they block removal of the package folders.
