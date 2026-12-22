@@ -26,7 +26,7 @@ log "family|$FAM"
 log "kernel|$(uname -r)"
 log "python|$(python3 -V 2>&1)"
 log "systemd|$(systemctl --version | head -1)"
-TAG=v0.5.0
+TAG=v0.5.1
 VM=${1:-}           # the test name, e.g. mint-22.3 (the hostname can't hold dots)
 NEEDS_SETUP=${2:-}  # "needs-setup" when this test stands in for another distribution
 

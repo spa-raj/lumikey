@@ -209,7 +209,7 @@ h1{font-stretch:112%;font-weight:800;font-size:clamp(34px,9vw,52px);line-height:
 .bar{grid-area:b;height:8px;background:var(--line)}.bar i{display:block;height:100%;background:var(--c)}
 .upd{font-size:13px;color:var(--mut);margin:10px 0 0}
 </style>
-<header><p class="k">Lumikey v0.5.0 · VM tests</p><h1>{TITLE}</h1><p class="lede">{LEDE}</p></header>
+<header><p class="k">Lumikey v0.5.1 · VM tests</p><h1>{TITLE}</h1><p class="lede">{LEDE}</p></header>
 <nav class="board" aria-label="Systems">{ROWS}</nav>
 <p class="upd">{UPDATED}</p>
 <details class="planbox"><summary>What each system is tested on</summary>{PLAN}</details>
