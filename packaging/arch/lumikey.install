@@ -7,6 +7,10 @@ post_install() {
   udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input --subsystem-match=misc 2>/dev/null || true
   systemctl --global enable lumikey.service >/dev/null 2>&1 || true
   echo ">>> Unplug and replug the keyboard, then open Lumikey from your app menu."
+  for f in /home/*/.config/systemd/user/lumikey.service; do
+    [ -e "$f" ] && echo ">>> Found a copy installed with install.sh in ${f%%/.config/*}. Run ./uninstall.sh there so the packaged version is used."
+  done
+  return 0
 }
 
 post_upgrade() {

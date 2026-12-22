@@ -100,13 +100,21 @@ case $FAM in
     # makepkg runs as a normal user; it builds from a release-style tarball of the source.
     run build_pkg "U 'set -eo pipefail; rm -rf pkg && mkdir pkg && cp lk/packaging/arch/PKGBUILD lk/packaging/arch/lumikey.install pkg/ && tar -czf pkg/lumikey-$VER.tar.gz --transform s#^lk#lumikey-$VER# lk && cd pkg && sed -i s/^pkgver=.*/pkgver=$VER/ PKGBUILD && makepkg --nodeps --skipchecksums --noconfirm 2>&1 | tail -n 15 && ls *.pkg.tar.*'"
     PKGFILE=$(ls /home/tester/pkg/lumikey-*.pkg.tar.* 2>/dev/null | head -1)
-    [ -n "$PKGFILE" ] && run namcap_lint "pm_install namcap >/dev/null && namcap $PKGFILE /home/tester/pkg/PKGBUILD; true" ;;
+    if [ -n "$PKGFILE" ]; then
+      if pm_install namcap >/dev/null 2>&1; then
+        # namcap exits 0 for warnings; an error line ("E:") fails the check.
+        run namcap_lint "set -o pipefail; namcap $PKGFILE /home/tester/pkg/PKGBUILD | tee /tmp/namcap.txt; ! grep -q ' E: ' /tmp/namcap.txt"
+      else r namcap_lint SKIP "namcap could not be installed"; fi
+    fi ;;
   fedora|suse)
     run deps_for_source "pm_install $SRC_DEPS"
     get_source
     run build_pkg "U 'set -eo pipefail; mkdir -p rpmbuild/SOURCES && tar -czf rpmbuild/SOURCES/lumikey-$VER.tar.gz --transform s#^lk#lumikey-$VER# lk && rpmbuild -bb --define \"_topdir \$HOME/rpmbuild\" --define \"lk_version $VER\" lk/packaging/rpm/lumikey.spec 2>&1 | tail -n 15 && ls rpmbuild/RPMS/noarch/'"
     PKGFILE=$(ls /home/tester/rpmbuild/RPMS/noarch/lumikey-*.rpm 2>/dev/null | head -1)
-    [ -n "$PKGFILE" ] && command -v rpmlint >/dev/null && run rpmlint_check "rpmlint $PKGFILE; true" ;;
+    if [ -n "$PKGFILE" ]; then
+      if command -v rpmlint >/dev/null; then run rpmlint_check "rpmlint $PKGFILE"   # exits non-zero on errors
+      else r rpmlint_check SKIP "rpmlint is not installed"; fi
+    fi ;;
 esac
 
 case $FAM in
@@ -167,7 +175,7 @@ run sim_daemon_log "tail -n 10 /tmp/devd.log; true"
 [ $FAM = deb ] && run build_deb "U 'cd lk && bash packaging/deb/build.sh >/dev/null && ls dist/'"
 
 # ---- uninstall ------------------------------------------------------------------
-LEFT="! test -e /usr/lib/lumikey && ! test -e /usr/bin/lumikey && ! test -e /usr/lib/udev/rules.d/70-lumikey.rules && ! test -e /etc/systemd/user/default.target.wants/lumikey.service && echo removed cleanly, nothing left behind"
+LEFT="! test -e /usr/lib/lumikey && ! test -e /usr/bin/lumikey && ! test -e /usr/lib/udev/rules.d/70-lumikey.rules && ! test -e /etc/systemd/user/default.target.wants/lumikey.service && ! test -L /etc/systemd/user/default.target.wants/lumikey.service && echo removed cleanly, nothing left behind"
 if [ $INSTALLED = 1 ]; then
   case $FAM in
     deb)    run purge "apt-get purge -y -q lumikey > /tmp/purge.log 2>&1; cat /tmp/purge.log | grep -i -e lumikey -e warning; ! grep -qi \"not empty\" /tmp/purge.log && $LEFT" ;;

@@ -124,8 +124,8 @@ def main():
         else:
             info = r["info"]
             facts = [("Python", info.get("python", "")),
-                     ("libadwaita", info.get("pkg_libadwaita-1-0", info.get("libadwaita_candidate", ""))),
-                     ("GTK 4", info.get("pkg_libgtk-4-1", info.get("gtk4_candidate", ""))),
+                     ("libadwaita", info.get("pkg_libadwaita-1-0", info.get("pkg_libadwaita", info.get("libadwaita_candidate", "")))),
+                     ("GTK 4", info.get("pkg_libgtk-4-1", info.get("pkg_gtk4", info.get("gtk4_candidate", "")))),
                      ("systemd", info.get("pkg_systemd", info.get("systemd", ""))), ("Kernel", info.get("kernel", ""))]
             body.append('<dl>' + "".join(f"<div><dt>{k}</dt><dd>{e(v or '–')}</dd></div>" for k, v in facts) + "</dl>")
             trs = []

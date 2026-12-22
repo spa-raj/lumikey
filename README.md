@@ -59,12 +59,13 @@ To update, install the newer `.deb` the same way. To remove it, run `sudo apt re
 
 ### Arch Linux, Manjaro and EndeavourOS
 
-Build and install the package with `makepkg` (an AUR package is planned):
+Build the package from the repository and install it (an AUR package is planned):
 
 ```bash
 git clone https://github.com/spa-raj/lumikey.git
-cd lumikey/packaging/arch
-makepkg -si
+cd lumikey
+packaging/arch/build-from-checkout.sh
+sudo pacman -U dist/lumikey-*.pkg.tar.zst
 ```
 
 Or download `lumikey-<version>-1-any.pkg.tar.zst` from the [Releases page](https://github.com/spa-raj/lumikey/releases/latest) and run `sudo pacman -U lumikey-*.pkg.tar.zst`. Then unplug and replug the keyboard. Remove it with `sudo pacman -Rns lumikey`.

@@ -35,6 +35,8 @@ jobs:
     container: archlinux:base-devel
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: pacman -Syu --noconfirm python python-gobject gtk4 libadwaita namcap github-cli
       - run: packaging/arch/build-from-checkout.sh
       - run: namcap dist/*.pkg.tar.zst

@@ -15,7 +15,7 @@ optdepends=('pipewire: music visualizer'
             'xdg-utils: open the browser panel and apps from macros')
 install=lumikey.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# Set by the release workflow for each tagged release (updpkgsums).
+# SKIP is for local builds of a checkout; the AUR copy gets the real sum (see README.md).
 sha256sums=('SKIP')
 
 check() {
