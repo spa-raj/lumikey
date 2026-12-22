@@ -199,7 +199,9 @@ if [ "$VM" = fedora-atomic ]; then
   # rpm-ostree runs %post while it builds the new deployment, so the link the
   # package makes lands in that deployment's default /etc (/usr/etc), which is
   # merged into /etc at the next boot.
-  PEND=$(ostree admin status 2>/dev/null | awk '/\(pending\)/{print $2; exit}')
+  # The next boot's deployment is marked "(staged)" (or "(pending)" on older ostree).
+  ostree admin status 2>&1 | sed "s/^/OUT|ostree_status|/" >&3
+  PEND=$(ostree admin status 2>/dev/null | awk '/\((staged|pending)\)/{print $2; exit}')
   log "pending_deployment|$PEND"
   log "live_etc_link|$(test -L /etc/systemd/user/default.target.wants/lumikey.service && echo yes || echo no)"
   run service_enabled_globally "test -n '$PEND' && D=/ostree/deploy/fedora-coreos/deploy/$PEND && { test -L \$D/usr/etc/systemd/user/default.target.wants/lumikey.service || test -L \$D/etc/systemd/user/default.target.wants/lumikey.service; } && echo enabled for all users from the next boot"
@@ -216,7 +218,8 @@ if [ "$VM" = fedora-atomic ]; then
   run unit_tests "U 'cd lk && python3 -m unittest discover -s tests 2>&1 | tail -15'"
   run uninstall_pkg "set -o pipefail; rpm-ostree uninstall -y lumikey 2>&1 | tail -n 10"
   # The removal takes effect in the next deployment; check that one.
-  NEXT=$(ostree admin status 2>/dev/null | awk '/\(pending\)/{print $2; exit}')
+  ostree admin status 2>&1 | sed "s/^/OUT|ostree_status|/" >&3
+  NEXT=$(ostree admin status 2>/dev/null | awk '/\((staged|pending)\)/{print $2; exit}')
   DEP=/ostree/deploy/fedora-coreos/deploy/$NEXT
   log "next_deployment|$NEXT"
   run removed_in_next_deployment "test -n '$NEXT' && test -d $DEP && ! test -e $DEP/usr/bin/lumikey && ! test -e $DEP/usr/lib/lumikey && ! test -e $DEP/usr/lib/udev/rules.d/70-lumikey.rules && ! test -e $DEP/usr/lib/systemd/user/lumikey.service && ! test -e $DEP/etc/systemd/user/default.target.wants/lumikey.service && ! test -e $DEP/usr/etc/systemd/user/default.target.wants/lumikey.service && echo next boot has no Lumikey files, and no service link in /etc"
