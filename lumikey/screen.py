@@ -25,7 +25,11 @@ class ScreenSource:
 
     def start(self):
         if self._thread and self._thread.is_alive():
-            return
+            if not self._stop.is_set():
+                return
+            self._thread.join(timeout=2)
+            if self._thread.is_alive():
+                return
         self._stop.clear()
         self.error = None
         self._thread = threading.Thread(target=self._run, name="lumikey-screen", daemon=True)
@@ -46,13 +50,32 @@ class ScreenSource:
         Gst.init(None)
         ctx = GLib.MainContext.new()
         ctx.push_thread_default()
+        # Keep the D-Bus connection and portal session alive for the whole capture:
+        # if `bus` is garbage-collected after _open_portal(), GIO disconnects and
+        # xdg-desktop-portal tears down the ScreenCast node while pipewiresrc connects.
+        bus = session = fd = None
         try:
-            fd, node = self._open_portal(Gio, GLib, ctx)
+            bus, session, fd, node = self._open_portal(Gio, GLib, ctx)
             self._capture(Gst, GLib, ctx, fd, node)
         except Exception as e:
             self.error = str(e)
         finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            if bus is not None and session:
+                self._close_session(bus, session, Gio)
             ctx.pop_thread_default()
+
+    def _close_session(self, bus, session, Gio):
+        try:
+            bus.call_sync("org.freedesktop.portal.Desktop", session,
+                          "org.freedesktop.portal.Session", "Close",
+                          None, None, Gio.DBusCallFlags.NONE, -1, None)
+        except Exception:
+            pass
 
     def _open_portal(self, Gio, GLib, ctx):
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -93,20 +116,24 @@ class ScreenSource:
         tok = self._load_token()
         if tok:
             opts["restore_token"] = V("s", tok)
-        request("SelectSources", lambda t: V("(oa{sv})", (session, {**opts, "handle_token": V("s", t)})))
-        res = request("Start", lambda t: V("(osa{sv})", (session, "", {"handle_token": V("s", t)})))
-        if res.get("restore_token"):
-            self._save_token(res["restore_token"])
-        streams = res.get("streams") or []
-        if not streams:
-            raise RuntimeError("no screen was shared")
-        node = streams[0][0]
-        out = bus.call_with_unix_fd_list_sync(dest, path, iface, "OpenPipeWireRemote",
-                                              V("(oa{sv})", (session, {})), GLib.VariantType("(h)"),
-                                              Gio.DBusCallFlags.NONE, -1, None, None)
-        result, fds = out
-        fd = fds.get(result.unpack()[0])
-        return fd, node
+        try:
+            request("SelectSources", lambda t: V("(oa{sv})", (session, {**opts, "handle_token": V("s", t)})))
+            res = request("Start", lambda t: V("(osa{sv})", (session, "", {"handle_token": V("s", t)})))
+            if res.get("restore_token"):
+                self._save_token(res["restore_token"])
+            streams = res.get("streams") or []
+            if not streams:
+                raise RuntimeError("no screen was shared")
+            node = streams[0][0]
+            out = bus.call_with_unix_fd_list_sync(dest, path, iface, "OpenPipeWireRemote",
+                                                  V("(oa{sv})", (session, {})), GLib.VariantType("(h)"),
+                                                  Gio.DBusCallFlags.NONE, -1, None, None)
+            result, fds = out
+            fd = fds.get(result.unpack()[0])
+        except Exception:
+            self._close_session(bus, session, Gio)
+            raise
+        return bus, session, fd, node
 
     def _capture(self, Gst, GLib, ctx, fd, node):
         cw, ch = GRID_W * _SCALE, GRID_H * _SCALE
@@ -123,28 +150,41 @@ class ScreenSource:
 
         def on_sample(s):
             sample = s.emit("pull-sample")
+            if sample is None:
+                return Gst.FlowReturn.OK
             now = time.monotonic()
             if now - last[0] < 1 / 15:
                 return Gst.FlowReturn.OK
             last[0] = now
             buf = sample.get_buffer()
+            if buf is None:
+                return Gst.FlowReturn.OK
             data = buf.extract_dup(0, buf.get_size())
+            if len(data) < cw * ch * 3:
+                return Gst.FlowReturn.OK
             stride = len(data) // ch
             self.image = (GRID_W, GRID_H, _downsample(data, stride, cw, ch))
             return Gst.FlowReturn.OK
 
         sink.connect("new-sample", on_sample)
-        pipe.set_state(Gst.State.PLAYING)
         self._pipeline = pipe
-        bus = pipe.get_bus()
-        while not self._stop.is_set():
-            msg = bus.timed_pop_filtered(200 * Gst.MSECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS)
-            if msg:
-                if msg.type == Gst.MessageType.ERROR:
-                    self.error = msg.parse_error()[0].message
-                break
-        pipe.set_state(Gst.State.NULL)
-        self.image = None
+        try:
+            ret = pipe.set_state(Gst.State.PLAYING)
+            bus = pipe.get_bus()
+            if ret == Gst.StateChangeReturn.FAILURE:
+                msg = bus.timed_pop_filtered(0, Gst.MessageType.ERROR)
+                self.error = msg.parse_error()[0].message if msg else "could not start screen capture pipeline"
+                return
+            while not self._stop.is_set():
+                msg = bus.timed_pop_filtered(200 * Gst.MSECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS)
+                if msg:
+                    if msg.type == Gst.MessageType.ERROR:
+                        self.error = msg.parse_error()[0].message
+                    break
+        finally:
+            pipe.set_state(Gst.State.NULL)
+            self._pipeline = None
+            self.image = None
 
     def _load_token(self):
         try:

@@ -19,7 +19,7 @@ RGB lighting, effects and macros for the **HP OMEN Sequencer** keyboard on Linux
 - **A native app** (GTK 4 + libadwaita) that follows your system's light/dark mode and accent colour, with a live preview of your keyboard you can click to choose or paint keys
 - **All 9 onboard effects**: wave, ripple, ghosting, starlight, raindrop, line streak, breathing and colour cycle, with the Galaxy, Volcano, Jungle, Ocean or custom themes, 3 speeds, wave directions and ripple sizes
 - **Layers per zone**, like Light Studio: stack a wave on the letters, a breathing glow on WASD and ripples on top
-- **Per-key painting**, gradients, **effects that react to typing** and a **music visualizer**. Screen sync is experimental and currently broken on GNOME ([#2](https://github.com/spa-raj/lumikey/issues/2))
+- **Per-key painting**, gradients, **effects that react to typing**, a **music visualizer** and **screen sync** (ambient lighting matching your screen through PipeWire and the ScreenCast portal)
 - **Macros on P1–P5 and the OMEN key**: key combinations, typed text, waits, opening an app, running a command (in the background or in a terminal window), switching profiles and brightness. Record them from your typing, and play once, repeat while held or toggle.
 - **Profiles** with import and export, and global **brightness**
 - Lighting comes back by itself after **sleep, reboot or unplugging** the keyboard
@@ -245,7 +245,7 @@ lumikey status
 | Onboard animations with themes, speed, direction and size | ✅ all 9 |
 | Light Studio layers per zone | ✅ |
 | Interactive (reactive) effects | ✅ onboard and layered |
-| Ambient / screen sync | ⚠️ experimental; no picture arrives on GNOME/Wayland yet ([#2](https://github.com/spa-raj/lumikey/issues/2)) |
+| Ambient / screen sync | ✅ via xdg-desktop-portal ScreenCast + PipeWire |
 | Profiles | ✅ local, with import and export |
 | P1–P5 macros with recording and repeat modes | ✅ plus opening apps and running commands |
 | OMEN key opens the app | ✅ |
@@ -271,7 +271,7 @@ The udev rule (`/usr/lib/udev/rules.d/70-lumikey.rules`) lets the **logged-in de
 | "No permission to write /dev/hidrawN" | Unplug and replug the keyboard after installing. Check that `/usr/lib/udev/rules.d/70-lumikey.rules` exists |
 | The app says Lumikey isn't running | Press **Start Lumikey**, or run `systemctl --user restart lumikey` |
 | Macros don't fire | Check **Settings → Try it** while pressing a macro key, and the Status section for `/dev/uinput` errors |
-| Screen sync stays dark | Known bug on GNOME/Wayland, see [#2](https://github.com/spa-raj/lumikey/issues/2) |
+| Screen sync stays dark | Make sure `xdg-desktop-portal` and GStreamer's PipeWire plugin are installed (`lumikey status` shows any screen error); delete `~/.config/lumikey/screencast-token` to re-run the share prompt |
 | A key lights the wrong LED | Run `lumikey identify <slot>` and [report it](https://github.com/spa-raj/lumikey/issues/new?template=key_mapping.yml) |
 | Anything else | `lumikey status` and `journalctl --user -u lumikey -n 50` show what the service sees |
 
