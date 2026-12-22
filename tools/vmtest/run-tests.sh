@@ -49,12 +49,13 @@ for entry in "${DISTROS[@]}"; do
   fmt=$(qemu-img info --output=json base.img | python3 -c 'import sys,json;print(json.load(sys.stdin)["format"])')
   qemu-img create -q -f qcow2 -b base.img -F "$fmt" disk.qcow2 12G
   mkdir -p "seed/$name"
+  setup_flag=; [ -f "$H/setup/$name.sh" ] && setup_flag=needs-setup
   printf 'instance-id: lumikey-%s\nlocal-hostname: lk-%s\n' "$name" "$name" > "seed/$name/meta-data"
   cat > "seed/$name/user-data" <<UD
 #cloud-config
 package_update: false
 runcmd:
-  - [ bash, -c, "curl -fsS http://10.0.2.2:$PORT/guest-test.sh -o /root/guest-test.sh && bash /root/guest-test.sh $name" ]
+  - [ bash, -c, "curl -fsS http://10.0.2.2:$PORT/guest-test.sh -o /root/guest-test.sh && bash /root/guest-test.sh $name $setup_flag" ]
 UD
   : > "seed/$name/vendor-data"
   rm -f "seed/$name/setup.sh"; [ -f "$H/setup/$name.sh" ] && cp "$H/setup/$name.sh" "seed/$name/setup.sh"
