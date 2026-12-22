@@ -14,6 +14,8 @@ DISTROS=(
  "debian-sid|https://cloud.debian.org/images/cloud/sid/daily/latest/debian-sid-genericcloud-amd64-daily.qcow2"
  # Other package formats: the guest builds the package from source with the distribution's tools
  "arch|https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2"
+ "fedora-45|https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2"
+ "opensuse-tw|https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2"
  # Ubuntu-based distributions ("derived"): an Ubuntu cloud image plus setup/<name>.sh,
  # which adds that distribution's own package repositories (none of them publish cloud
  # images). A derived entry without its setup file is recorded as a failure.

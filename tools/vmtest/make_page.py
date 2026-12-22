@@ -7,7 +7,7 @@ import base64, html, io, os, sys
 DISTROS = [("ubuntu-26.04", "Ubuntu 26.04 LTS"), ("ubuntu-24.04", "Ubuntu 24.04 LTS"),
            ("debian-13", "Debian 13 (trixie)"), ("debian-12", "Debian 12 (bookworm)"),
            ("debian-sid", "Debian sid (unstable)"),
-           ("arch", "Arch Linux"),
+           ("arch", "Arch Linux"), ("fedora-45", "Fedora 45"), ("opensuse-tw", "openSUSE Tumbleweed"),
            ("mint-22.3", "Linux Mint 22.3"), ("mint-27", "Linux Mint 27"),
            ("pop-24.04", "Pop!_OS 24.04"), ("pop-26.04", "Pop!_OS 26.04"),
            ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1")]

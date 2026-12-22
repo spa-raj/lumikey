@@ -26,3 +26,21 @@ jobs:
       - run: pacman -Syu --noconfirm python python-gobject gtk4 libadwaita namcap
       - run: packaging/arch/build-from-checkout.sh
       - run: namcap dist/*.pkg.tar.zst
+
+  fedora-package:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    steps:
+      - uses: actions/checkout@v4
+      - run: dnf -y install rpm-build rpmlint python3 python3-gobject gtk4 libadwaita tar gzip
+      - run: packaging/rpm/build-from-checkout.sh
+      - run: rpmlint -r packaging/rpm/lumikey.rpmlintrc dist/*.rpm | tee rpmlint.txt && grep -q " 0 errors" rpmlint.txt
+
+  opensuse-package:
+    runs-on: ubuntu-24.04
+    container: opensuse/tumbleweed
+    steps:
+      - uses: actions/checkout@v4
+      - run: zypper -n install rpm-build rpmlint python3 python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 tar gzip
+      - run: RPM_DIST=.suse packaging/rpm/build-from-checkout.sh
+      - run: rpmlint dist/*.rpm | tee rpmlint.txt && grep -q " 0 errors" rpmlint.txt

@@ -38,10 +38,10 @@ case $FAM in
           SRC_DEPS="git python-gobject gtk4 libadwaita xorg-server-xvfb xorg-xauth base-devel sudo" ;;
   fedora) PM_REFRESH="dnf -y -q makecache"
           pm_install(){ dnf -y -q install "$@"; }
-          SRC_DEPS="git python3-gobject gtk4 libadwaita xorg-x11-server-Xvfb xorg-x11-xauth rpm-build" ;;
+          SRC_DEPS="git python3-gobject gtk4 libadwaita xorg-x11-server-Xvfb xorg-x11-xauth rpm-build rpmlint" ;;
   suse)   PM_REFRESH="zypper -n -q refresh"
           pm_install(){ zypper -n -q install --no-recommends "$@"; }
-          SRC_DEPS="git python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 xvfb-run xauth rpm-build" ;;
+          SRC_DEPS="git python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 xvfb-run xauth rpm-build rpmlint" ;;
 esac
 export -f pm_install
 pkg_ver(){ case $FAM in deb) dpkg-query -W -f='${Version}' "$1" 2>/dev/null ;;
@@ -112,7 +112,11 @@ case $FAM in
     run build_pkg "U 'set -eo pipefail; mkdir -p rpmbuild/SOURCES && tar -czf rpmbuild/SOURCES/lumikey-$VER.tar.gz --transform s#^lk#lumikey-$VER# lk && rpmbuild -bb --define \"_topdir \$HOME/rpmbuild\" --define \"lk_version $VER\" lk/packaging/rpm/lumikey.spec 2>&1 | tail -n 15 && ls rpmbuild/RPMS/noarch/'"
     PKGFILE=$(ls /home/tester/rpmbuild/RPMS/noarch/lumikey-*.rpm 2>/dev/null | head -1)
     if [ -n "$PKGFILE" ]; then
-      if command -v rpmlint >/dev/null; then run rpmlint_check "rpmlint $PKGFILE"   # exits non-zero on errors
+      # Fedora needs the filter in lumikey.rpmlintrc; openSUSE's rpmlint rejects unused filters.
+      RC=; [ $FAM = fedora ] && RC="-r /home/tester/lk/packaging/rpm/lumikey.rpmlintrc"
+      # rpmlint's exit code depends on the distribution's badness threshold, so also
+      # require "0 errors" in its summary.
+      if command -v rpmlint >/dev/null; then run rpmlint_check "set -o pipefail; rpmlint $RC $PKGFILE | tee /tmp/rpmlint.txt; grep -q ' 0 errors' /tmp/rpmlint.txt"
       else r rpmlint_check SKIP "rpmlint is not installed"; fi
     fi ;;
 esac
@@ -131,6 +135,11 @@ if [ -n "$PKGFILE" ] && [ -s "$PKGFILE" ] && run $INSTALL_ID "$INSTALL_CMD"; the
   if udevadm verify --help >/dev/null 2>&1; then run udev_rule "udevadm verify /usr/lib/udev/rules.d/70-lumikey.rules"; else r udev_rule SKIP "udevadm verify not in this systemd"; fi
   run unit_verify "systemd-analyze --user verify /usr/lib/systemd/user/lumikey.service 2>&1 | grep -v -i 'not found\|bus' ; true"
   run service_enabled_globally "test -L /etc/systemd/user/default.target.wants/lumikey.service && echo enabled for all users by the package"
+  if ! modprobe uinput 2>/dev/null && [ $FAM = suse ]; then
+    # openSUSE's minimal VM image uses kernel-default-base, which leaves uinput out;
+    # desktop installs use kernel-default. Install it for the running version.
+    zypper -n -q install --force-resolution kernel-default >/dev/null 2>&1 || true
+  fi
   if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
   run service_start "U 'systemctl --user daemon-reload; systemctl --user enable --now lumikey.service'; sleep 20; U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
