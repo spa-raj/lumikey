@@ -58,6 +58,16 @@ CTRL
 cat > "$ROOT/DEBIAN/postinst" <<'POST'
 #!/bin/sh
 set -e
+# Runs systemctl --user for one logged-in user. `-M user@` needs support Debian
+# doesn't install by default, so fall back to the user's own session bus.
+user_ctl() {
+  u=$1; shift
+  systemctl --user -M "$u@" "$@" >/dev/null 2>&1 && return 0
+  uid=$(id -u "$u" 2>/dev/null) || return 0
+  [ -S "/run/user/$uid/bus" ] || return 0
+  runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    systemctl --user "$@" >/dev/null 2>&1 || true
+}
 if [ "$1" = "configure" ]; then
   modprobe uinput 2>/dev/null || true
   if command -v udevadm >/dev/null 2>&1; then
@@ -67,8 +77,8 @@ if [ "$1" = "configure" ]; then
   systemctl --global enable lumikey.service >/dev/null 2>&1 || true
   # start or restart it in sessions that are already logged in
   for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
-    systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || true
-    systemctl --user -M "$u@" restart lumikey.service >/dev/null 2>&1 || true
+    user_ctl "$u" daemon-reload
+    user_ctl "$u" restart lumikey.service
   done
 fi
 exit 0
@@ -76,12 +86,22 @@ POST
 cat > "$ROOT/DEBIAN/prerm" <<'PRE'
 #!/bin/sh
 set -e
+# Runs systemctl --user for one logged-in user. `-M user@` needs support Debian
+# doesn't install by default, so fall back to the user's own session bus.
+user_ctl() {
+  u=$1; shift
+  systemctl --user -M "$u@" "$@" >/dev/null 2>&1 && return 0
+  uid=$(id -u "$u" 2>/dev/null) || return 0
+  [ -S "/run/user/$uid/bus" ] || return 0
+  runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    systemctl --user "$@" >/dev/null 2>&1 || true
+}
 # Python writes __pycache__ folders under /usr/lib/lumikey at runtime. dpkg doesn't
 # know about them, so remove them here or they block removal of the package folders.
 find /usr/lib/lumikey -depth -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 if [ "$1" = "remove" ]; then
   for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
-    systemctl --user -M "$u@" stop lumikey.service >/dev/null 2>&1 || true
+    user_ctl "$u" stop lumikey.service
   done
   systemctl --global disable lumikey.service >/dev/null 2>&1 || true
 fi
