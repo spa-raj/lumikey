@@ -6,6 +6,11 @@ post_install() {
   modprobe uinput 2>/dev/null || true
   udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input --subsystem-match=misc 2>/dev/null || true
   systemctl --global enable lumikey.service >/dev/null 2>&1 || true
+  # Start it for users who are logged in now (others get it at their next login).
+  for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+    systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || true
+    systemctl --user -M "$u@" start lumikey.service >/dev/null 2>&1 || true
+  done
   echo ">>> Unplug and replug the keyboard, then open Lumikey from your app menu."
   for f in /home/*/.config/systemd/user/lumikey.service; do
     [ -e "$f" ] && echo ">>> Found a copy installed with install.sh in ${f%%/.config/*}. Run ./uninstall.sh there so the packaged version is used."

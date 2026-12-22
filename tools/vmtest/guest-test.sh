@@ -141,6 +141,9 @@ if [ -n "$PKGFILE" ] && [ -s "$PKGFILE" ] && run $INSTALL_ID "$INSTALL_CMD"; the
     zypper -n -q install --force-resolution kernel-default >/dev/null 2>&1 || true
   fi
   if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
+  # The tester is logged in (lingering) before the install, so the package itself
+  # must start the service for them; nothing here starts it by hand.
+  run service_running_after_install "sleep 8; U 'systemctl --user is-active lumikey.service'"
   run service_start "U 'systemctl --user daemon-reload; systemctl --user enable --now lumikey.service'; sleep 20; U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
   run cli_status "U 'lumikey status'"

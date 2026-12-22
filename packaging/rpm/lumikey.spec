@@ -19,6 +19,7 @@ Requires:       python3-gobject
 Requires:       python3-gobject-Gdk
 Requires:       typelib(Gtk) = 4.0
 Requires:       typelib(Adw) = 1
+Requires:       libadwaita-1-0 >= 1.5
 Requires:       udev
 Recommends:     pipewire-tools
 Recommends:     gstreamer-plugin-pipewire
@@ -27,7 +28,7 @@ Recommends:     xdg-utils
 %else
 Requires:       python3-gobject
 Requires:       gtk4
-Requires:       libadwaita
+Requires:       libadwaita >= 1.5
 Requires:       systemd-udev
 Recommends:     pipewire-utils
 Recommends:     pipewire-gstreamer
@@ -35,6 +36,7 @@ Recommends:     gstreamer1-plugins-base
 Recommends:     xdg-desktop-portal
 Recommends:     xdg-utils
 %endif
+# The GTK app needs libadwaita 1.5 (older versions get the browser panel).
 # GTK and libadwaita are used through GObject introspection. openSUSE ships the
 # typelibs separately and provides typelib(...) capabilities; Fedora ships them in
 # gtk4 and libadwaita themselves (lumikey.rpmlintrc explains the rpmlint filter).
@@ -72,9 +74,11 @@ fi
 if [ "$1" -eq 1 ]; then
   systemctl --global enable lumikey.service >/dev/null 2>&1 || :
 fi
+# Users who are logged in now: start it on a first install, restart it on an upgrade.
+if [ "$1" -eq 1 ]; then action=start; else action=try-restart; fi
 for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
   systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || :
-  systemctl --user -M "$u@" try-restart lumikey.service >/dev/null 2>&1 || :
+  systemctl --user -M "$u@" "$action" lumikey.service >/dev/null 2>&1 || :
 done
 
 %preun
