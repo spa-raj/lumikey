@@ -72,6 +72,19 @@ Or download `lumikey-<version>-1-any.pkg.tar.zst` from the [Releases page](https
 
 Tested in a fresh Arch Linux VM on every change: the package is built with `makepkg`, checked with `namcap`, installed, and run through the same tests as the other systems. Manjaro and EndeavourOS use Arch's packages, so the same package works there; they aren't tested separately.
 
+### Fedora and openSUSE
+
+Download the RPM for your system from the [Releases page](https://github.com/spa-raj/lumikey/releases/latest) (`lumikey-<version>-1.fcNN.noarch.rpm` for Fedora, `lumikey-<version>-1.suse.noarch.rpm` for openSUSE) and install it:
+
+```bash
+sudo dnf install ./lumikey-*.fc*.noarch.rpm                         # Fedora
+sudo zypper install --allow-unsigned-rpm ./lumikey-*.suse.noarch.rpm   # openSUSE Tumbleweed
+```
+
+Or build it from the repository with `packaging/rpm/build-from-checkout.sh` (needs `rpm-build`). Then unplug and replug the keyboard. Remove it with `sudo dnf remove lumikey` or `sudo zypper remove lumikey`. A COPR / Open Build Service repository is planned.
+
+Tested in fresh Fedora 45 and openSUSE Tumbleweed VMs on every change: the RPM is built with `rpmbuild` (which runs the unit tests), checked with `rpmlint`, installed, and run through the same tests as the other systems.
+
 ### Other distributions, from source
 
 ```bash

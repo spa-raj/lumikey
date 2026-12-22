@@ -7,7 +7,7 @@ import base64, html, io, os, sys
 DISTROS = [("ubuntu-26.04", "Ubuntu 26.04 LTS"), ("ubuntu-24.04", "Ubuntu 24.04 LTS"),
            ("debian-13", "Debian 13 (trixie)"), ("debian-12", "Debian 12 (bookworm)"),
            ("debian-sid", "Debian sid (unstable)"),
-           ("arch", "Arch Linux"),
+           ("arch", "Arch Linux"), ("fedora-45", "Fedora 45"), ("opensuse-tw", "openSUSE Tumbleweed"),
            ("mint-22.3", "Linux Mint 22.3"), ("mint-27", "Linux Mint 27"),
            ("pop-24.04", "Pop!_OS 24.04"), ("pop-26.04", "Pop!_OS 26.04"),
            ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1")]
@@ -15,7 +15,8 @@ TESTS = {
     "apt_update": "Package lists update", "pm_refresh": "Package lists update",
     "build_pkg": "Build the package from source", "install_pkg": "Install the package",
     "namcap_lint": "namcap package check", "rpmlint_check": "rpmlint package check",
-    "service_enabled_globally": "Service turned on for all users", "derivative_setup": "Switch to the distribution's own packages",
+    "service_enabled_globally": "Service turned on for all users",
+    "service_running_after_install": "Service running right after install", "derivative_setup": "Switch to the distribution's own packages",
     "tests_stopped": "Remaining tests", "download_deb": "Download the .deb",
     "install_deb": "Install the .deb with apt", "files": "Installed files in place",
     "cli_version": "lumikey --version", "cli_list_keys": "lumikey list-keys",
