@@ -35,11 +35,12 @@ Download the latest `.deb` for your system from the [Releases page](https://gith
 | System | File | App |
 |---|---|---|
 | Ubuntu 24.04 or newer, Debian 13 or newer | `lumikey_<version>_all.deb` | GTK app |
+| Linux Mint 22.3 and 27, Pop!_OS 24.04 and 26.04, Zorin OS 18, elementary OS 8.1 | `lumikey_<version>_all.deb` | GTK app |
 | Debian 12 (bookworm) | `lumikey_<version>-deb12_all.deb` | browser panel* |
 
 ```bash
 gh release download -R spa-raj/lumikey -p '*.deb' -D /tmp/lumikey
-# Ubuntu 24.04+ / Debian 13+:
+# Ubuntu 24.04+, Debian 13+, Mint, Pop!_OS, Zorin, elementary:
 sudo apt install $(ls /tmp/lumikey/lumikey_*_all.deb | grep -v deb12)
 # Debian 12:
 sudo apt install /tmp/lumikey/lumikey_*-deb12_all.deb
@@ -47,7 +48,7 @@ sudo apt install /tmp/lumikey/lumikey_*-deb12_all.deb
 
 \*Debian 12 ships libadwaita 1.2, and the GTK app needs 1.5, so on Debian 12 **Lumikey** in the app menu opens the same controls in your browser instead. Lighting, effects, macros and the `lumikey` command work the same.
 
-Each release is tested in fresh virtual machines of Ubuntu 24.04 and 26.04 and Debian 12, 13 and sid (see [`tools/vmtest`](tools/vmtest)).
+Each release is tested in fresh virtual machines of Ubuntu 24.04 and 26.04, Debian 12, 13 and sid, and stand-ins for Linux Mint, Pop!_OS, Zorin OS and elementary OS: Ubuntu systems switched to each distribution's own packages, including Mint's and Zorin's patched libadwaita and Pop!_OS's own systemd and udev (see [`tools/vmtest`](tools/vmtest)). These tests have no desktop session, so the app menu entry, the OMEN key and screen sync haven't been checked on Cinnamon, COSMIC, Pantheon or Zorin's desktop yet. If you use one of them, please [open an issue](https://github.com/spa-raj/lumikey/issues) to say whether those work.
 
 Then:
 
