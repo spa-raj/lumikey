@@ -100,6 +100,53 @@ The udev rule goes into `/etc`, which SteamOS keeps across updates. If the keybo
 
 Tested on a SteamOS stand-in on every change: an Arch Linux VM with `/usr` mounted read-only and no GTK, where `install.sh` installs, the service runs, the browser panel opens, `uninstall.sh` removes everything, and nothing under `/usr` is written. It hasn't been tested on a real Steam Deck yet.
 
+### NixOS and Nix
+
+On NixOS with flakes, add Lumikey as a flake input and enable its module. It installs Lumikey, its udev rule and the per-user service, and loads uinput for macros:
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    lumikey.url = "github:spa-raj/lumikey";
+  };
+
+  outputs = { nixpkgs, lumikey, ... }: {
+    nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        lumikey.nixosModules.default
+        { programs.lumikey.enable = true; }
+      ];
+    };
+  };
+}
+```
+
+Without flakes, import `packaging/nix/module.nix` directly from a release tarball (replace `<version>` with the latest release tag):
+
+```nix
+# configuration.nix
+{ ... }:
+let
+  lumikey = builtins.fetchTarball "https://github.com/spa-raj/lumikey/archive/refs/tags/v<version>.tar.gz";
+in {
+  imports = [ "${lumikey}/packaging/nix/module.nix" ];
+  programs.lumikey.enable = true;
+}
+```
+
+Then `sudo nixos-rebuild switch` and log out and back in. To build or run it with Nix on another distribution:
+
+```bash
+nix build github:spa-raj/lumikey
+./result/bin/lumikey --version
+```
+
+Tested with Nix 2.31 and nixpkgs 26.11 in an Ubuntu VM: the build (which runs the unit tests), the module's settings, the CLI, the udev rule, the user service, the browser panel and the native app. A full NixOS install with a desktop hasn't been tested yet.
+
 ### Other distributions, from source
 
 ```bash

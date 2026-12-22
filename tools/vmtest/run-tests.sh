@@ -27,6 +27,7 @@ DISTROS=(
  "zorin-18|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
  "elementary-8|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
  "lmde-7|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2|derived"
+ "nix-flake|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
  "kde-neon|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|derived"
 )
 say(){ echo "$(date '+%F %T') $*" | tee -a "$W/run.log"; }

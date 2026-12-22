@@ -105,6 +105,72 @@ if [ "$VM" = steamos-sim ]; then
   finish
 fi
 
+# ---- Nix flake ------------------------------------------------------------------
+# Ubuntu with the official Nix installer (multi-user). Builds packaging/nix (whose
+# installCheck runs the CLI and unit tests inside the Nix sandbox), runs
+# evaluates the NixOS module, checks what the module
+# sets, then runs the Nix-built service and native app.
+if [ "$VM" = nix-flake ]; then
+  NIXENV=". /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+  N(){ U "set -o pipefail; $NIXENV; $*"; }; export -f N; export NIXENV
+  run deps_for_source "pm_install curl xz-utils ca-certificates git xvfb xauth imagemagick dbus-user-session"
+  get_source
+  run install_nix "set -o pipefail; curl -fsSL https://releases.nixos.org/nix/nix-2.31.2/install -o /tmp/nix-install && HOME=/root sh /tmp/nix-install --daemon --yes 2>&1 | tail -n 5 && printf 'experimental-features = nix-command flakes\n' >> /etc/nix/nix.conf && systemctl restart nix-daemon && $NIXENV && nix --version"
+  log "nix|$(N 'nix --version' 2>&1)"
+  NIXPKGS=https://github.com/NixOS/nixpkgs/archive/1fbe61b5b2777efca71359c92e61e1a638760997.tar.gz   # nixos-26.11, 22 Dec 2026
+  export NIXPKGS
+  run nix_build "N 'nix-build -I nixpkgs=$NIXPKGS -E \"(import <nixpkgs> { }).callPackage \$HOME/lk/packaging/nix/package.nix { }\" -o ~/result 2>&1 | tail -n 25'"
+  OUT=$(readlink -f /home/tester/result)
+  log "nix_out|$OUT"
+  run module_eval "N 'nix-build -I nixpkgs=$NIXPKGS ~/lk/packaging/nix/module-check.nix --no-out-link' > /tmp/mod && cat \$(tail -n 1 /tmp/mod) && python3 - \$(tail -n 1 /tmp/mod) <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d['inSystemPackages'], 'package not in environment.systemPackages'
+assert d['inUdevPackages'], 'package not in services.udev.packages'
+assert d['inSystemdPackages'], 'package not in systemd.packages'
+assert 'default.target' in d['userServiceWantedBy'], 'user service not started at login'
+assert 'uinput' in d['kernelModules'], 'uinput not loaded'
+print()
+print('module sets all five')
+PY"
+  if [ -f /home/tester/lk/flake.nix ]; then
+    run nix_flake_check "N 'nix flake check -L path:\$HOME/lk 2>&1 | tail -n 15'"
+  else
+    r nix_flake_check SKIP "flake.nix is not in this source tree yet"
+  fi
+  run files "test -x $OUT/bin/lumikey && test -f $OUT/lib/udev/rules.d/70-lumikey.rules && test -f $OUT/lib/modules-load.d/lumikey.conf && test -f $OUT/lib/systemd/user/lumikey.service && test -f $OUT/share/applications/io.github.spa_raj.Lumikey.desktop && test -f $OUT/share/icons/hicolor/scalable/apps/io.github.spa_raj.Lumikey.svg && test -f $OUT/share/man/man1/lumikey.1.gz && ! grep -rn '/usr/' $OUT/lib/systemd/user/lumikey.service && echo all files in the store path, no /usr paths in the service"
+  run cli_version "N 'nix-env -i $OUT 2>&1 | tail -n 3; lumikey --version'"
+  run cli_list_keys "N 'lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt'"
+  run udev_rule "udevadm verify $OUT/lib/udev/rules.d/70-lumikey.rules"
+  run unit_file "U 'systemd-analyze --user verify $OUT/lib/systemd/user/lumikey.service'"
+  if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
+  run service_start "U 'systemctl --user link $OUT/lib/systemd/user/lumikey.service && systemctl --user start lumikey.service' && sleep 10 && U 'systemctl --user is-active lumikey.service'"
+  run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
+  run cli_status "N 'lumikey status'"
+  run web_panel "U 'curl -fsS -o /tmp/panel.html http://127.0.0.1:47271/ && grep -qi lumikey /tmp/panel.html && echo browser panel served'"
+  cat > /tmp/ui-test.sh <<UI
+#!/bin/bash
+# Opens the Nix-built native app on a virtual screen, photographs it after 20 s,
+# and passes if the app is still running and printed no Python traceback.
+export GSK_RENDERER=cairo
+$OUT/bin/lumikey ui > /tmp/ui.log 2>&1 &
+sleep 20
+import -window root /tmp/shot.png
+if pgrep -u tester -f "lumikey ui" > /dev/null; then echo "app still running after 20 s"; ok=0; else echo "app exited"; ok=1; fi
+kill %1 2>/dev/null
+cat /tmp/ui.log
+grep -q Traceback /tmp/ui.log && ok=1
+exit \$ok
+UI
+  chmod 755 /tmp/ui-test.sh
+  run native_app "U 'timeout 120 xvfb-run -a -s \"-screen 0 1280x900x24\" /tmp/ui-test.sh' && test -s /tmp/shot.png"
+  if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
+  run unit_tests "N 'nix log $OUT' 2>&1 | sed 's/\x1b\[[0-9;]*m//g' > /tmp/nixlog.txt; grep -aE 'Ran [0-9]+ tests|OK|FAILED' /tmp/nixlog.txt | cat -v; ! grep -aq FAILED /tmp/nixlog.txt && grep -aqE 'Ran [0-9]+ tests' /tmp/nixlog.txt && grep -aqE '(^|[^A-Za-z])OK([^A-Za-z]|$)' /tmp/nixlog.txt"
+  run removal "U 'systemctl --user stop lumikey.service; systemctl --user disable lumikey.service' && N 'nix-env -e lumikey 2>&1 | tail -n 2; ! command -v lumikey' && ! test -e /home/tester/.config/systemd/user/lumikey.service && echo removed from the profile and the user service"
+  finish
+fi
+
+
 # ---- get the package ------------------------------------------------------------
 # Debian family: the released .deb (or a local build). Others: build the package
 # from source with the distribution's own tools, which tests the packaging too.
