@@ -1,0 +1,30 @@
+# Maintainer: Sparsh Raj <sparsh.raj30@gmail.com>
+pkgname=lumikey
+pkgver=0.4.1
+pkgrel=1
+pkgdesc="RGB lighting, effects and macros for the HP OMEN Sequencer keyboard"
+arch=('any')
+url="https://github.com/spa-raj/lumikey"
+license=('MIT')
+depends=('python>=3.10' 'python-gobject' 'glib2' 'gtk4' 'libadwaita' 'pango' 'graphene' 'hicolor-icon-theme' 'systemd')
+optdepends=('pipewire: music visualizer'
+            'gstreamer: screen sync'
+            'gst-plugin-pipewire: screen sync'
+            'gst-plugins-base: screen sync'
+            'xdg-desktop-portal: screen sync'
+            'xdg-utils: open the browser panel and apps from macros')
+install=lumikey.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Set by the release workflow for each tagged release (updpkgsums).
+sha256sums=('SKIP')
+
+check() {
+  cd "$pkgname-$pkgver"
+  python -m unittest discover -s tests
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  packaging/install-tree.sh "$pkgdir"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

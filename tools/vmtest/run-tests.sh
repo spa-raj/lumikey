@@ -12,6 +12,8 @@ DISTROS=(
  "debian-13|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
  "debian-12|https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
  "debian-sid|https://cloud.debian.org/images/cloud/sid/daily/latest/debian-sid-genericcloud-amd64-daily.qcow2"
+ # Other package formats: the guest builds the package from source with the distribution's tools
+ "arch|https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2"
  # Ubuntu-based distributions ("derived"): an Ubuntu cloud image plus setup/<name>.sh,
  # which adds that distribution's own package repositories (none of them publish cloud
  # images). A derived entry without its setup file is recorded as a failure.

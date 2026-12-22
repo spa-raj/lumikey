@@ -1,0 +1,26 @@
+# pacman runs udev-reload and systemd hooks for the files themselves; these
+# hooks only do what those don't: load uinput now, apply the new device
+# permissions to a keyboard that's already plugged in, and turn the per-user
+# service on for everyone (each user can still turn it off).
+post_install() {
+  modprobe uinput 2>/dev/null || true
+  udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input --subsystem-match=misc 2>/dev/null || true
+  systemctl --global enable lumikey.service >/dev/null 2>&1 || true
+  echo ">>> Unplug and replug the keyboard, then open Lumikey from your app menu."
+}
+
+post_upgrade() {
+  modprobe uinput 2>/dev/null || true
+  for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+    systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || true
+    systemctl --user -M "$u@" try-restart lumikey.service >/dev/null 2>&1 || true
+  done
+}
+
+pre_remove() {
+  for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+    systemctl --user -M "$u@" stop lumikey.service >/dev/null 2>&1 || true
+  done
+  systemctl --global disable lumikey.service >/dev/null 2>&1 || true
+  find /usr/lib/lumikey -depth -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
+}

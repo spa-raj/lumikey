@@ -16,38 +16,11 @@ case "$VARIANT" in
 esac
 # GitHub release asset names can't keep "~", so the file uses "-" (the package version keeps "~").
 FILE="lumikey_${VERSION/\~/-}_all.deb"
-ID=io.github.spa_raj.Lumikey
 ROOT="$(mktemp -d)/lumikey_${VERSION}_all"
 trap 'rm -rf "$(dirname "$ROOT")"' EXIT
 
-install -d "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/lib/lumikey" \
-  "$ROOT/usr/lib/udev/rules.d" "$ROOT/usr/lib/systemd/user" "$ROOT/usr/lib/modules-load.d" \
-  "$ROOT/usr/share/applications" "$ROOT/usr/share/icons/hicolor/scalable/apps" \
-  "$ROOT/usr/share/metainfo" "$ROOT/usr/share/doc/lumikey" "$ROOT/usr/share/man/man1"
-
-cp -r lumikey "$ROOT/usr/lib/lumikey/"
-find "$ROOT/usr/lib/lumikey" -name __pycache__ -prune -exec rm -rf {} +
-find "$ROOT/usr/lib/lumikey" -type d -exec chmod 755 {} +
-find "$ROOT/usr/lib/lumikey" -type f -exec chmod 644 {} +
-
-cat > "$ROOT/usr/bin/lumikey" <<'SH'
-#!/bin/sh
-PYTHONPATH="/usr/lib/lumikey${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 -m lumikey "$@"
-SH
-chmod 755 "$ROOT/usr/bin/lumikey"
-
-install -m644 packaging/udev/70-lumikey.rules "$ROOT/usr/lib/udev/rules.d/70-lumikey.rules"
-echo uinput > "$ROOT/usr/lib/modules-load.d/lumikey.conf"
-chmod 644 "$ROOT/usr/lib/modules-load.d/lumikey.conf"
-sed -e 's#^Environment=PYTHONPATH=.*#Environment=PYTHONPATH=/usr/lib/lumikey#' \
-    -e 's#^ExecStart=.*#ExecStart=/usr/bin/python3 -m lumikey daemon#' \
-    packaging/systemd/lumikey.service > "$ROOT/usr/lib/systemd/user/lumikey.service"
-chmod 644 "$ROOT/usr/lib/systemd/user/lumikey.service"
-install -m644 "data/$ID.desktop" "$ROOT/usr/share/applications/$ID.desktop"
-install -m644 "data/$ID.svg" "$ROOT/usr/share/icons/hicolor/scalable/apps/$ID.svg"
-gzip -9n < data/lumikey.1 > "$ROOT/usr/share/man/man1/lumikey.1.gz"
-chmod 644 "$ROOT/usr/share/man/man1/lumikey.1.gz"
-install -m644 "data/$ID.metainfo.xml" "$ROOT/usr/share/metainfo/$ID.metainfo.xml"
+install -d "$ROOT/DEBIAN" "$ROOT/usr/share/doc/lumikey"
+packaging/install-tree.sh "$ROOT"
 
 cat > "$ROOT/usr/share/doc/lumikey/copyright" <<COPY
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/

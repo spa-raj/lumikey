@@ -7,11 +7,15 @@ import base64, html, io, os, sys
 DISTROS = [("ubuntu-26.04", "Ubuntu 26.04 LTS"), ("ubuntu-24.04", "Ubuntu 24.04 LTS"),
            ("debian-13", "Debian 13 (trixie)"), ("debian-12", "Debian 12 (bookworm)"),
            ("debian-sid", "Debian sid (unstable)"),
+           ("arch", "Arch Linux"),
            ("mint-22.3", "Linux Mint 22.3"), ("mint-27", "Linux Mint 27"),
            ("pop-24.04", "Pop!_OS 24.04"), ("pop-26.04", "Pop!_OS 26.04"),
            ("zorin-18", "Zorin OS 18"), ("elementary-8", "elementary OS 8.1")]
 TESTS = {
-    "apt_update": "Package lists update", "derivative_setup": "Switch to the distribution's own packages",
+    "apt_update": "Package lists update", "pm_refresh": "Package lists update",
+    "build_pkg": "Build the package from source", "install_pkg": "Install the package",
+    "namcap_lint": "namcap package check", "rpmlint_check": "rpmlint package check",
+    "service_enabled_globally": "Service turned on for all users", "derivative_setup": "Switch to the distribution's own packages",
     "tests_stopped": "Remaining tests", "download_deb": "Download the .deb",
     "install_deb": "Install the .deb with apt", "files": "Installed files in place",
     "cli_version": "lumikey --version", "cli_list_keys": "lumikey list-keys",
@@ -82,7 +86,7 @@ def state(r, name, running):
     fails = [t for t, s, _ in r["res"] if s == "FAIL" and t not in NOT_SCORED]
     if name in DERIVED and not any(t == "derivative_setup" and s == "PASS" for t, s, _ in r["res"]):
         return "fail", "Setup not verified"
-    if any(t in ("install_deb", "download_deb") for t in fails):
+    if any(t in ("install_deb", "download_deb", "install_pkg", "build_pkg") for t in fails):
         return "fail", "Doesn't install"
     return ("fail", f"{len(fails)} failed") if fails else ("pass", "All passed")
 

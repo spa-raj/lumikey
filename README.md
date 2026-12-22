@@ -57,6 +57,20 @@ Then:
 
 To update, install the newer `.deb` the same way. To remove it, run `sudo apt remove lumikey`. Your profiles stay in `~/.config/lumikey`.
 
+### Arch Linux, Manjaro and EndeavourOS
+
+Build and install the package with `makepkg` (an AUR package is planned):
+
+```bash
+git clone https://github.com/spa-raj/lumikey.git
+cd lumikey/packaging/arch
+makepkg -si
+```
+
+Or download `lumikey-<version>-1-any.pkg.tar.zst` from the [Releases page](https://github.com/spa-raj/lumikey/releases/latest) and run `sudo pacman -U lumikey-*.pkg.tar.zst`. Then unplug and replug the keyboard. Remove it with `sudo pacman -Rns lumikey`.
+
+Tested in a fresh Arch Linux VM on every change: the package is built with `makepkg`, checked with `namcap`, installed, and run through the same tests as the other systems. Manjaro and EndeavourOS use Arch's packages, so the same package works there; they aren't tested separately.
+
 ### Other distributions, from source
 
 ```bash
