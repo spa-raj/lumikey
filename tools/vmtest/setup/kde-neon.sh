@@ -24,7 +24,9 @@ from_repo() {  # package url-fragment
 
 # KDE neon archive signing key
 key 444DABCF3667D0283F894EDDE6D4736255751E5D /etc/apt/keyrings/neon.gpg
-echo "deb [signed-by=/etc/apt/keyrings/neon.gpg] https://archive.neon.kde.org/user noble main" \
+# neon's archive has no command-not-found index (Ubuntu's cloud image asks for
+# one from every source), so skip only that index for this source.
+echo "deb [signed-by=/etc/apt/keyrings/neon.gpg target-=CNF] https://archive.neon.kde.org/user noble main" \
   > /etc/apt/sources.list.d/derivative.list
 cat > /etc/apt/preferences.d/derivative <<'PIN'
 Package: *
