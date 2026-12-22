@@ -30,6 +30,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.1" date="2026-12-23">
+      <description><p>Screen sync now works on GNOME/Wayland (keeps the ScreenCast portal D-Bus connection alive across capture and closes it cleanly on stop). Also includes multi-user port fallback, safer browser panel token handling, localhost proxy bypass, and better cross-OS macro launcher support.</p></description>
+    </release>
     <release version="0.5.0" date="2026-12-22">
       <description><p>Packages for Arch Linux, Fedora, openSUSE and Nix, and install steps for SteamOS and Fedora Atomic systems such as Bazzite. Every supported system is tested in a virtual machine before release. The background service now starts straight after a first install.</p></description>
     </release>
