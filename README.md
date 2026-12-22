@@ -100,6 +100,30 @@ The udev rule goes into `/etc`, which SteamOS keeps across updates. If the keybo
 
 Tested on a SteamOS stand-in on every change: an Arch Linux VM with `/usr` mounted read-only and no GTK, where `install.sh` installs, the service runs, the browser panel opens, `uninstall.sh` removes everything, and nothing under `/usr` is written. It hasn't been tested on a real Steam Deck yet.
 
+### NixOS and Nix
+
+On NixOS, add the module to your configuration. It installs Lumikey, its udev rule and the per-user service, and loads uinput for macros:
+
+```nix
+# configuration.nix
+{ ... }:
+let
+  lumikey = builtins.fetchTarball "https://github.com/spa-raj/lumikey/archive/refs/tags/v0.5.0.tar.gz";
+in {
+  imports = [ "${lumikey}/packaging/nix/module.nix" ];
+  programs.lumikey.enable = true;
+}
+```
+
+Then `sudo nixos-rebuild switch` and log out and back in. To build it with Nix on another distribution, from a clone:
+
+```bash
+nix-build -E 'with import <nixpkgs> { }; callPackage ./packaging/nix/package.nix { }'
+./result/bin/lumikey --version
+```
+
+Tested with Nix 2.31 and nixpkgs 26.11 in an Ubuntu VM: the build (which runs the unit tests), the module's settings, the CLI, the udev rule, the user service, the browser panel and the native app. A full NixOS install with a desktop hasn't been tested yet.
+
 ### Other distributions, from source
 
 ```bash
