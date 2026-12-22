@@ -140,14 +140,14 @@ PY"
   fi
   run files "test -x $OUT/bin/lumikey && test -f $OUT/lib/udev/rules.d/70-lumikey.rules && test -f $OUT/lib/modules-load.d/lumikey.conf && test -f $OUT/lib/systemd/user/lumikey.service && test -f $OUT/share/applications/io.github.spa_raj.Lumikey.desktop && test -f $OUT/share/icons/hicolor/scalable/apps/io.github.spa_raj.Lumikey.svg && test -f $OUT/share/man/man1/lumikey.1.gz && ! grep -rn '/usr/' $OUT/lib/systemd/user/lumikey.service && echo all files in the store path, no /usr paths in the service"
   run cli_version "N 'nix-env -i $OUT 2>&1 | tail -n 3; lumikey --version'"
-  run cli_list_keys "N 'lumikey list-keys | head -5'"
+  run cli_list_keys "N 'lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt'"
   run udev_rule "udevadm verify $OUT/lib/udev/rules.d/70-lumikey.rules"
   run unit_file "U 'systemd-analyze --user verify $OUT/lib/systemd/user/lumikey.service'"
   if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
   run service_start "U 'systemctl --user link $OUT/lib/systemd/user/lumikey.service && systemctl --user start lumikey.service' && sleep 10 && U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
   run cli_status "N 'lumikey status'"
-  run web_panel "U 'curl -fsS http://127.0.0.1:47271/ | grep -qi lumikey && echo browser panel served'"
+  run web_panel "U 'curl -fsS -o /tmp/panel.html http://127.0.0.1:47271/ && grep -qi lumikey /tmp/panel.html && echo browser panel served'"
   cat > /tmp/ui-test.sh <<UI
 #!/bin/bash
 # Opens the Nix-built native app on a virtual screen, photographs it after 20 s,
@@ -165,7 +165,7 @@ UI
   chmod 755 /tmp/ui-test.sh
   run native_app "U 'timeout 120 xvfb-run -a -s \"-screen 0 1280x900x24\" /tmp/ui-test.sh' && test -s /tmp/shot.png"
   if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
-  run unit_tests "N 'nix log $OUT 2>&1 | grep -E \"^(Ran |OK|FAILED)\"' | tee /dev/stderr | grep -q '^OK'"
+  run unit_tests "N 'nix log $OUT' > /tmp/nixlog.txt 2>&1; grep -E '^(Ran |OK|FAILED)' /tmp/nixlog.txt; grep -q '^OK' /tmp/nixlog.txt"
   run removal "U 'systemctl --user stop lumikey.service; systemctl --user disable lumikey.service' && N 'nix-env -e lumikey 2>&1 | tail -n 2; ! command -v lumikey' && ! test -e /home/tester/.config/systemd/user/lumikey.service && echo removed from the profile and the user service"
   finish
 fi
