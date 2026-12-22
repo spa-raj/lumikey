@@ -6,7 +6,7 @@ exec 3>/dev/ttyS1
 r(){ echo "RESULT|$1|$2|$3" >&3; }
 log(){ echo "LOG|$*" >&3; }
 run(){ local id=$1; shift; local out rc
-  out=$(timeout 1800 bash -c "$*" 2>&1); rc=$?
+  out=$(timeout 1800 bash -o pipefail -c "$*" 2>&1); rc=$?
   printf '%s\n' "$out" | tail -n 30 | sed "s/^/OUT|$id|/" >&3
   if [ $rc -eq 0 ]; then r "$id" PASS ""; else r "$id" FAIL "exit $rc"; fi
   return $rc; }
@@ -66,7 +66,7 @@ fi
 useradd -m -s /bin/bash tester; loginctl enable-linger tester
 TUID=$(id -u tester)
 for i in $(seq 60); do [ -S /run/user/$TUID/bus ] && break; sleep 1; done
-U(){ runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/$TUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TUID/bus HOME=/home/tester bash -c "cd ~; $*"; }
+U(){ runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/$TUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TUID/bus HOME=/home/tester bash -o pipefail -c "cd ~; $*"; }
 export -f U; export TUID FAM TAG
 
 get_source(){
@@ -91,14 +91,14 @@ if [ "$VM" = steamos-sim ]; then
   run install_script "U 'cd lk && ./install.sh 2>&1 | tail -n 12'"
   run files "U 'test -x ~/.local/bin/lumikey && test -f ~/.config/systemd/user/lumikey.service && test -f ~/.local/share/applications/io.github.spa_raj.Lumikey.desktop' && test -f /etc/udev/rules.d/70-lumikey.rules && test -f /etc/modules-load.d/lumikey-uinput.conf && echo installed in the home folder and /etc"
   run cli_version "U '~/.local/bin/lumikey --version'"
-  run cli_list_keys "U '~/.local/bin/lumikey list-keys | head -5'"
+  run cli_list_keys "U '~/.local/bin/lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt'"
   if udevadm verify --help >/dev/null 2>&1; then run udev_rule "udevadm verify /etc/udev/rules.d/70-lumikey.rules"; else r udev_rule SKIP "udevadm verify not in this systemd"; fi
   if modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then r uinput PASS "/dev/uinput available"; else r uinput WARN "kernel module missing (cloud kernel), macros need it on real installs"; fi
   run service_start "sleep 15; U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
   run cli_status "U '~/.local/bin/lumikey status'"
-  run web_panel "U 'curl -fsS http://127.0.0.1:47271/ | grep -qi lumikey && echo browser panel served'"
-  run ui_fallback "U 'BROWSER=echo ~/.local/bin/lumikey ui' 2>&1 | tee /dev/stderr | grep -q http://127.0.0.1:"
+  run web_panel "U 'curl -fsS -o /tmp/panel.html http://127.0.0.1:47271/ && grep -qi lumikey /tmp/panel.html && echo browser panel served'"
+  run ui_fallback "U 'BROWSER=echo ~/.local/bin/lumikey ui' > /tmp/ui.txt 2>&1; cat /tmp/ui.txt; grep -q http://127.0.0.1: /tmp/ui.txt"
   run unit_tests "U 'cd lk && python3 -m unittest discover -s tests 2>&1 | tail -15'"
   run uninstall_script "U 'cd lk && ./uninstall.sh 2>&1 | tail -n 5' && ! test -e /home/tester/.local/share/lumikey && ! test -e /home/tester/.local/bin/lumikey && ! test -e /etc/udev/rules.d/70-lumikey.rules && ! test -e /etc/modules-load.d/lumikey-uinput.conf && echo removed cleanly, nothing left behind"
   run usr_still_readonly "! touch /usr/.lumikey-write-test 2>/dev/null && echo /usr was never written to"
@@ -155,7 +155,7 @@ esac
 if [ -n "$PKGFILE" ] && [ -s "$PKGFILE" ] && run $INSTALL_ID "$INSTALL_CMD"; then
   run files "test -x /usr/bin/lumikey && test -f /usr/lib/udev/rules.d/70-lumikey.rules && test -f /usr/lib/systemd/user/lumikey.service && test -f /usr/share/applications/io.github.spa_raj.Lumikey.desktop && test -f /usr/lib/modules-load.d/lumikey.conf && echo all files present"
   run cli_version "lumikey --version"
-  run cli_list_keys "lumikey list-keys | head -5"
+  run cli_list_keys "lumikey list-keys > /tmp/keys.txt && head -5 /tmp/keys.txt"
   if udevadm verify --help >/dev/null 2>&1; then run udev_rule "udevadm verify /usr/lib/udev/rules.d/70-lumikey.rules"; else r udev_rule SKIP "udevadm verify not in this systemd"; fi
   run unit_verify "systemd-analyze --user verify /usr/lib/systemd/user/lumikey.service 2>&1 | grep -v -i 'not found\|bus' ; true"
   run service_enabled_globally "test -L /etc/systemd/user/default.target.wants/lumikey.service && echo enabled for all users by the package"
@@ -171,12 +171,12 @@ if [ -n "$PKGFILE" ] && [ -s "$PKGFILE" ] && run $INSTALL_ID "$INSTALL_CMD"; the
   run service_start "U 'systemctl --user daemon-reload; systemctl --user enable --now lumikey.service'; sleep 20; U 'systemctl --user is-active lumikey.service'"
   run service_logs "U 'journalctl --user -u lumikey -n 15 --no-pager' ; true"
   run cli_status "U 'lumikey status'"
-  run web_panel "U 'curl -fsS http://127.0.0.1:47271/ | grep -qi lumikey && echo browser panel served'"
+  run web_panel "U 'curl -fsS -o /tmp/panel.html http://127.0.0.1:47271/ && grep -qi lumikey /tmp/panel.html && echo browser panel served'"
   if PYTHONPATH=/usr/lib/lumikey python3 -c 'from lumikey import gui; raise SystemExit(0 if gui.available() else 1)' 2>/dev/null; then
     log "native_app|available"
   else
     log "native_app|not available (libadwaita missing or older than 1.5)"
-    run ui_fallback "U 'BROWSER=echo lumikey ui' 2>&1 | tee /dev/stderr | grep -q http://127.0.0.1:"
+    run ui_fallback "U 'BROWSER=echo lumikey ui' > /tmp/ui.txt 2>&1; cat /tmp/ui.txt; grep -q http://127.0.0.1: /tmp/ui.txt"
   fi
   U 'systemctl --user stop lumikey.service'
   INSTALLED=1
