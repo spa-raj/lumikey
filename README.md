@@ -85,6 +85,21 @@ Or build it from the repository with `packaging/rpm/build-from-checkout.sh` (nee
 
 Tested in fresh Fedora 45 and openSUSE Tumbleweed VMs on every change: the RPM is built with `rpmbuild` (which runs the unit tests), checked with `rpmlint`, installed, and run through the same tests as the other systems.
 
+### SteamOS (Steam Deck)
+
+SteamOS keeps its system files read-only, so Lumikey installs into your home folder with `install.sh`. In Desktop Mode, open Konsole:
+
+```bash
+passwd                       # only if you've never set a password; install.sh needs sudo once
+git clone https://github.com/spa-raj/lumikey.git
+cd lumikey
+./install.sh
+```
+
+The udev rule goes into `/etc`, which SteamOS keeps across updates. If the keyboard stops working after a SteamOS update, run `./install.sh` again. SteamOS doesn't ship GTK 4 with libadwaita, so **Lumikey** opens its controls in your web browser. Lighting, effects, macros and the `lumikey` command work the same. Remove it with `./uninstall.sh`.
+
+Tested on a SteamOS stand-in on every change: an Arch Linux VM with `/usr` mounted read-only and no GTK, where `install.sh` installs, the service runs, the browser panel opens, `uninstall.sh` removes everything, and nothing under `/usr` is written. It hasn't been tested on a real Steam Deck yet.
+
 ### Other distributions, from source
 
 ```bash

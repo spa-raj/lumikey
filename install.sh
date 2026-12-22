@@ -52,4 +52,6 @@ systemctl --user restart lumikey.service
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: add $BIN to your PATH to use the 'lumikey' command.";; esac
 echo
 echo "Done. Open the app with:  lumikey ui   (or 'Lumikey' in your app menu)"
-echo "Teach it your P1-P5 keys once with: lumikey learn"
+if ! python3 -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1"); from gi.repository import Adw; raise SystemExit(0 if (Adw.get_major_version(), Adw.get_minor_version()) >= (1, 5) else 1)' 2>/dev/null; then
+  echo "GTK 4 / libadwaita 1.5 isn't available here, so the app opens in your web browser instead (same controls)."
+fi
