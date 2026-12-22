@@ -165,7 +165,7 @@ UI
   chmod 755 /tmp/ui-test.sh
   run native_app "U 'timeout 120 xvfb-run -a -s \"-screen 0 1280x900x24\" /tmp/ui-test.sh' && test -s /tmp/shot.png"
   if [ -s /tmp/shot.png ]; then base64 -w 0 /tmp/shot.png | fold -w 1000 | sed "s/^/PNG|/" >&3; echo >&3; fi
-  run unit_tests "N 'nix log $OUT' > /tmp/nixlog.txt 2>&1; grep -E '^(Ran |OK|FAILED)' /tmp/nixlog.txt; grep -q '^OK' /tmp/nixlog.txt"
+  run unit_tests "N 'nix log $OUT' > /tmp/nixlog.txt 2>&1; grep -aE '^(Ran |OK|FAILED)' /tmp/nixlog.txt; grep -aq '^OK' /tmp/nixlog.txt"
   run removal "U 'systemctl --user stop lumikey.service; systemctl --user disable lumikey.service' && N 'nix-env -e lumikey 2>&1 | tail -n 2; ! command -v lumikey' && ! test -e /home/tester/.config/systemd/user/lumikey.service && echo removed from the profile and the user service"
   finish
 fi
