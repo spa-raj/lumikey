@@ -255,6 +255,19 @@ def _desktop_file(app_id):
     return None
 
 
+def _desktop_id(path):
+    """Return the canonical XDG desktop ID for `path` (e.g. 'vendor-sub.desktop')."""
+    abspath = os.path.abspath(path)
+    for d in _desktop_dirs():
+        app_dir = os.path.abspath(os.path.join(d, "applications"))
+        try:
+            if os.path.commonpath([abspath, app_dir]) == app_dir:
+                return os.path.relpath(abspath, app_dir).replace(os.sep, "-")
+        except ValueError:
+            continue
+    return os.path.basename(path)
+
+
 def open_app(app_id, log=print):
     """Open an installed app by its desktop id, e.g. 'firefox_firefox.desktop'."""
     if not app_id:
@@ -265,7 +278,7 @@ def open_app(app_id, log=print):
     if shutil.which("gio"):
         return _spawn(["gio", "launch", path], "app", log)
     if shutil.which("gtk-launch"):
-        return _spawn(["gtk-launch", os.path.basename(path)], "app", log)
+        return _spawn(["gtk-launch", _desktop_id(path)], "app", log)
     raise RuntimeError("can't open apps: install 'gio' (glib2 / libglib2.0-bin) or 'gtk-launch'")
 
 

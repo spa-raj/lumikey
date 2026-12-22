@@ -154,7 +154,7 @@ async function api(method, path, body) {
   const r = await fetch(path, {method, headers: {"X-Lumikey-Token": TOKEN, "Content-Type": "application/json"},
                                body: body === undefined ? undefined : JSON.stringify(body)});
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) { const err = new Error(j.error || r.statusText); err.status = r.status; throw err; }
   return j;
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
@@ -492,12 +492,13 @@ function renderStatus() {
 }
 
 document.addEventListener("contextmenu", e => { if (e.target.closest(".key")) e.preventDefault(); });
-setInterval(async () => { if (document.hidden) return; try { await refresh(true); } catch (e) { $("#dev").textContent = "Service stopped"; $("#dev").className = "pill bad"; } }, 3000);
-async function boot() {
+setInterval(async () => { if (document.hidden || !TOKEN) return; try { await refresh(true); } catch (e) { $("#dev").textContent = "Service stopped"; $("#dev").className = "pill bad"; } }, 3000);
+async function boot(notice) {
   if (!TOKEN) {
     const box = el("div", {class: "card", style: "max-width:520px;margin:40px auto;padding:20px"},
-      el("b", {}, "Open Lumikey from the app menu or command line"),
-      el("p", {class: "muted"}, "For security on multi-user systems, open this panel with ", el("code", {}, "lumikey ui --web"), " or paste the token from ", el("code", {}, "~/.config/lumikey/token"), ":"),
+      el("b", {}, "Unlock the Lumikey browser panel"),
+      notice ? el("p", {class: "err"}, notice) : null,
+      el("p", {class: "muted"}, "For security on multi-user systems, paste the session token from ", el("code", {}, "~/.config/lumikey/token"), " (for example ", el("code", {}, "cat ~/.config/lumikey/token"), "):"),
       (() => {
         const inp = el("input", {type: "password", class: "wide", placeholder: "Session token"});
         const go = el("button", {class: "primary", on: {click: () => {
@@ -512,7 +513,16 @@ async function boot() {
     document.body.prepend(box);
     return;
   }
-  await refresh();
+  try {
+    await refresh();
+  } catch (e) {
+    if (e.status === 401) {
+      try { sessionStorage.removeItem("lumikey_token"); } catch (_) {}
+      TOKEN = "";
+      return boot("That session token was rejected (the service may have restarted).");
+    }
+    throw e;
+  }
   api("GET", "/api/apps").then(r => { APPS = r.apps || []; renderMacros(); }).catch(() => {});
   buildKeyboard(); renderAll(); pollFrame();
 }

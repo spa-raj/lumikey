@@ -7,8 +7,8 @@ The API is local-only and protected two ways: the Host header must be
 127.0.0.1/localhost (blocks DNS rebinding) and every /api call must carry the
 X-Lumikey-Token header (a custom header, so other web pages can't send it).
 The token is written to ~/.config/lumikey/token (mode 600) for the CLI, native
-app, and browser panel launcher (passed via the URL fragment, never leaked by
-unauthenticated HTTP responses).
+app, and unlocking the browser panel (never leaked by unauthenticated HTTP
+responses or process arguments).
 """
 
 import collections
@@ -146,7 +146,7 @@ class App:
             env["PYTHONPATH"] = pkg_root + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
             _spawn([sys.executable, "-m", "lumikey", "gui"], "ui", log=self.log, env=env)
             return
-        url = f"http://127.0.0.1:{self.port}/#token={self.token}"
+        url = f"http://127.0.0.1:{self.port}/"
         opener = shutil.which("xdg-open") or shutil.which("gio")
         if opener:
             args = [opener, url] if opener.endswith("xdg-open") else [opener, "open", url]

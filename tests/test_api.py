@@ -84,6 +84,16 @@ class Api(unittest.TestCase):
         self.assertIn(b"Lumikey", html)
         self.assertNotIn(self.app.token.encode(), html)
 
+    def test_open_ui_omits_token_from_opener_args(self):
+        from lumikey import gui
+        spawned = []
+        with mock.patch.object(gui, "available", return_value=False), \
+                mock.patch.object(daemon.shutil, "which", side_effect=lambda p: "/usr/bin/xdg-open" if p == "xdg-open" else None), \
+                mock.patch.object(daemon, "_spawn", side_effect=lambda argv, *a, **kw: spawned.append(argv)):
+            self.app.open_ui()
+        self.assertEqual(spawned, [["/usr/bin/xdg-open", f"http://127.0.0.1:{self.app.port}/"]])
+        self.assertNotIn(self.app.token, " ".join(spawned[0]))
+
     def test_port_fallback_when_default_busy(self):
         import socket
         blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

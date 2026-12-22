@@ -550,13 +550,12 @@ class Window(Adw.ApplicationWindow):
         self._bright_src = GLib.timeout_add(120, go)
 
     def _open_web(self):
-        url = "http://127.0.0.1:47271/"
+        port = 47271
         try:
-            token, port = self.api._creds()
-            url = f"http://127.0.0.1:{port}/#token={token}"
+            port = self.api._creds()[1]
         except ServiceDown:
             pass
-        Gtk.UriLauncher(uri=url).launch(self, None, None)
+        Gtk.UriLauncher(uri=f"http://127.0.0.1:{port}/").launch(self, None, None)
 
     def _about(self):
         about = Adw.AboutDialog(

@@ -94,6 +94,10 @@ class Launch(unittest.TestCase):
             self.assertIn(("vendor-sub.desktop", "Sub"), apps)
             macros.open_app("vendor-sub.desktop")
             self.assertEqual(self.calls[-1], ["gio", "launch", nested])
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_DATA_DIRS": d}), \
+                mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/gtk-launch" if p == "gtk-launch" else None):
+            macros.open_app("vendor-sub.desktop")
+            self.assertEqual(self.calls[-1], ["gtk-launch", "vendor-sub.desktop"])
         with self.assertRaises(RuntimeError):
             macros.open_app("not-installed.desktop")
 

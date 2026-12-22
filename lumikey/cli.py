@@ -190,7 +190,7 @@ def cmd_ui(a, api):
     if not api.alive():
         raise SystemExit("service not running (systemctl --user start lumikey)")
     import webbrowser
-    webbrowser.open(f"http://127.0.0.1:{api.port}/#token={api.token}")
+    webbrowser.open(f"http://127.0.0.1:{api.port}/")
 
 
 def main(argv=None):
