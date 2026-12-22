@@ -8,7 +8,7 @@ VER=$(python3 -c 'import lumikey; print(lumikey.__version__)')
 TOP=$(mktemp -d)
 trap 'rm -rf "$TOP"' EXIT
 mkdir -p "$TOP/SOURCES"
-tar -czf "$TOP/SOURCES/lumikey-$VER.tar.gz" --exclude=./.git --exclude=./dist \
+tar -czf "$TOP/SOURCES/lumikey-$VER.tar.gz" --exclude=./.git --exclude=./dist --exclude=./.vmtest-results --exclude=__pycache__ \
     --transform "s#^\.#lumikey-$VER#" .
 args=(--define "_topdir $TOP" --define "lk_version $VER")
 [ -n "${RPM_DIST:-}" ] && args+=(--define "dist $RPM_DIST")

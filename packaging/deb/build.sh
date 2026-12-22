@@ -80,10 +80,11 @@ if [ "$1" = "configure" ]; then
     udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input --subsystem-match=misc || true
   fi
   systemctl --global enable lumikey.service >/dev/null 2>&1 || true
-  # start or restart it in sessions that are already logged in
+  # start on first install, try-restart on upgrade (so a deliberately stopped service stays stopped)
+  if [ -z "$2" ]; then action=start; else action=try-restart; fi
   for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
     user_ctl "$u" daemon-reload
-    user_ctl "$u" restart lumikey.service
+    user_ctl "$u" "$action" lumikey.service
   done
 fi
 exit 0

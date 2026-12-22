@@ -35,16 +35,32 @@ class AudioSource:
         if self._thread and self._thread.is_alive():
             return
         if not shutil.which("pw-record"):
-            self.error = "pw-record not found (install pipewire-bin)"
+            self.error = "pw-record not found (install PipeWire tools: pipewire-bin / pipewire-utils / pipewire-tools / pipewire)"
             return
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="lumikey-audio", daemon=True)
         self._thread.start()
 
+    def _reap(self, proc):
+        if proc is None:
+            return
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=2)
+        except OSError:
+            pass
+
     def stop(self):
         self._stop.set()
-        if self._proc:
-            self._proc.terminate()
+        proc = self._proc
+        if proc:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
         self.bands = [0.0] * BANDS
 
     def _run(self):
@@ -56,12 +72,15 @@ class AudioSource:
             self.error = str(e)
             return
         need = BLOCK * 2
-        while not self._stop.is_set():
-            data = self._proc.stdout.read(need)
-            if not data or len(data) < need:
-                break
-            self._analyse(array.array("h", data))
-        self._proc.terminate()
+        try:
+            while not self._stop.is_set():
+                data = self._proc.stdout.read(need)
+                if not data or len(data) < need:
+                    break
+                self._analyse(array.array("h", data))
+        finally:
+            self._reap(self._proc)
+            self._proc = None
 
     def _analyse(self, samples):
         x = [s * w for s, w in zip(samples, self._window)]

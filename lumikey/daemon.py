@@ -6,11 +6,13 @@ and serves the control panel + JSON API on http://127.0.0.1:<port>/.
 The API is local-only and protected two ways: the Host header must be
 127.0.0.1/localhost (blocks DNS rebinding) and every /api call must carry the
 X-Lumikey-Token header (a custom header, so other web pages can't send it).
-The token is written to ~/.config/lumikey/token (mode 600) for the CLI and is
-embedded in the control panel page that this server hands out.
+The token is written to ~/.config/lumikey/token (mode 600) for the CLI, native
+app, and unlocking the browser panel (never leaked by unauthenticated HTTP
+responses or process arguments).
 """
 
 import collections
+import errno
 import json
 import os
 import queue
@@ -18,7 +20,6 @@ import re
 import secrets
 import shutil
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -34,7 +35,7 @@ from .config import CONFIG_DIR, GROUPS, Config
 from .devices import sequencer as SEQ
 from .engine import Engine
 from .inputdev import KeyReader
-from .macros import MacroPlayer
+from .macros import MacroPlayer, _spawn
 from .screen import ScreenSource
 
 DEFAULT_PORT = 47271
@@ -143,14 +144,13 @@ class App:
             pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             env = dict(os.environ)
             env["PYTHONPATH"] = pkg_root + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-            subprocess.Popen([sys.executable, "-m", "lumikey", "gui"], env=env, start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _spawn([sys.executable, "-m", "lumikey", "gui"], "ui", log=self.log, env=env)
             return
         url = f"http://127.0.0.1:{self.port}/"
         opener = shutil.which("xdg-open") or shutil.which("gio")
         if opener:
             args = [opener, url] if opener.endswith("xdg-open") else [opener, "open", url]
-            subprocess.Popen(args, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _spawn(args, "ui", log=self.log)
 
     # ---- state changes (all persist) ----------------------------------------
     def set_active(self, name):
@@ -253,18 +253,28 @@ class App:
         return events
 
     # ---- lifecycle -----------------------------------------------------------
+    def _bind_server(self):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", self.port), None)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE or self.port != DEFAULT_PORT:
+                raise
+            server = ThreadingHTTPServer(("127.0.0.1", 0), None)
+        self.port = server.server_address[1]
+        server.RequestHandlerClass = make_handler(self)
+        server.daemon_threads = True
+        return server
+
     def run(self):
+        server = self._bind_server()
         os.makedirs(CONFIG_DIR, exist_ok=True)
-        fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(self.token)
-        with open(PORT_FILE, "w") as f:
-            f.write(str(self.port))
+        for path, val in ((TOKEN_FILE, self.token), (PORT_FILE, str(self.port))):
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(val)
         self.engine.start()
         self.reader.start()
-        server = ThreadingHTTPServer(("127.0.0.1", self.port), make_handler(self))
-        server.daemon_threads = True
-        log(f"control panel: http://127.0.0.1:{self.port}/")
+        log(f"control panel: http://127.0.0.1:{self.port}/ (open with `lumikey ui --web`)")
 
         def shutdown(*_):
             threading.Thread(target=server.shutdown, daemon=True).start()
@@ -370,7 +380,7 @@ def make_handler(app):
                     return
                 if path in ("/", "/index.html"):
                     with open(os.path.join(WEB_DIR, "index.html"), "rb") as f:
-                        html = f.read().replace(b"__LUMIKEY_TOKEN__", app.token.encode())
+                        html = f.read().replace(b"__LUMIKEY_TOKEN__", b"")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Content-Length", str(len(html)))

@@ -15,6 +15,8 @@ os.environ["XDG_CONFIG_HOME"] = TMP
 
 from lumikey import daemon, devices  # noqa: E402
 
+_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 
 class FakeKeyboard:
     name = "fake"
@@ -68,7 +70,7 @@ class Api(unittest.TestCase):
         if host:
             r.add_header("Host", host)
         try:
-            with urllib.request.urlopen(r, timeout=5) as resp:
+            with _HTTP.open(r, timeout=5) as resp:
                 return resp.status, resp.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
@@ -79,7 +81,36 @@ class Api(unittest.TestCase):
         self.assertEqual(self.req("GET", "/", host="evil.example")[0], 403)
         code, html = self.req("GET", "/", token=False)
         self.assertEqual(code, 200)
-        self.assertIn(self.app.token.encode(), html)
+        self.assertIn(b"Lumikey", html)
+        self.assertNotIn(self.app.token.encode(), html)
+
+    def test_open_ui_omits_token_from_opener_args(self):
+        from lumikey import gui
+        spawned = []
+        with mock.patch.object(gui, "available", return_value=False), \
+                mock.patch.object(daemon.shutil, "which", side_effect=lambda p: "/usr/bin/xdg-open" if p == "xdg-open" else None), \
+                mock.patch.object(daemon, "_spawn", side_effect=lambda argv, *a, **kw: spawned.append(argv)):
+            self.app.open_ui()
+        self.assertEqual(spawned, [["/usr/bin/xdg-open", f"http://127.0.0.1:{self.app.port}/"]])
+        self.assertNotIn(self.app.token, " ".join(spawned[0]))
+
+    def test_port_fallback_when_default_busy(self):
+        import socket
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen(1)
+        busy_port = blocker.getsockname()[1]
+        try:
+            with mock.patch.object(daemon, "DEFAULT_PORT", busy_port):
+                other = daemon.App(port=busy_port)
+                srv = other._bind_server()
+                try:
+                    self.assertNotEqual(other.port, busy_port)
+                    self.assertEqual(other.port, srv.server_address[1])
+                finally:
+                    srv.server_close()
+        finally:
+            blocker.close()
 
     def test_profile_flow(self):
         prof = {"mode": "layers", "layers": [{"name": "x", "effect": "static", "keys": ["wasd"],
@@ -97,7 +128,8 @@ class Api(unittest.TestCase):
         self.assertEqual(self.req("PUT", "/api/profiles/Test", hw)[0], 200)
         time.sleep(0.3)
         self.assertEqual(self.kb.effects[-1][0], "ripple")
-        saved = json.load(open(os.path.join(TMP, "lumikey", "config.json")))
+        with open(os.path.join(TMP, "lumikey", "config.json")) as f:
+            saved = json.load(f)
         self.assertEqual(saved["profiles"]["Test"]["hardware"]["size"], "big")
 
     def test_rejects_bad_profiles(self):

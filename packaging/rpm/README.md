@@ -1,8 +1,8 @@
 # RPM package (Fedora and openSUSE)
 
 `lumikey.spec` builds one noarch RPM. Dependencies are chosen per distribution
-(`%if 0%{?suse_version}`): both use the GTK 4 and libadwaita typelibs through
-`typelib(...)` capabilities, Fedora's `systemd-udev` and openSUSE's `udev`.
+(`%if 0%{?suse_version}`): Fedora uses `gtk4`, `libadwaita >= 1.5` and `systemd-udev`;
+openSUSE uses `typelib(Gtk) = 4.0`, `typelib(Adw) = 1`, `libadwaita-1-0 >= 1.5` and `udev`.
 The files come from `packaging/install-tree.sh`, the same layout as the `.deb`
 and the Arch package. `%check` runs the unit tests.
 

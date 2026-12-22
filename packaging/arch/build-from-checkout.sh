@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 VER=$(python3 -c 'import lumikey; print(lumikey.__version__)')
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-tar -czf "$WORK/lumikey-$VER.tar.gz" --exclude=./.git --exclude=./dist \
+tar -czf "$WORK/lumikey-$VER.tar.gz" --exclude=./.git --exclude=./dist --exclude=./.vmtest-results --exclude=__pycache__ \
     --transform "s#^\.#lumikey-$VER#" .
 cp packaging/arch/PKGBUILD packaging/arch/lumikey.install "$WORK/"
 sed -i "s/^pkgver=.*/pkgver=$VER/" "$WORK/PKGBUILD"

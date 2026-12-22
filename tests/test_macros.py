@@ -38,18 +38,39 @@ class Launch(unittest.TestCase):
         self.assertEqual(self.calls[-1], ["/usr/bin/zsh", "-lc", "echo hi | wc -c && true"])
 
     def test_unusual_shell_falls_back_to_bash(self):
-        with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}):
+        with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}), \
+                mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/run/current-system/sw/bin/bash" if p == "bash" else None):
             macros.run_command("ls")
-        self.assertEqual(self.calls[-1][0], "/bin/bash")
+        self.assertEqual(self.calls[-1][0], "/run/current-system/sw/bin/bash")
+
+    def test_no_bash_falls_back_to_sh(self):
+        with mock.patch.dict(os.environ, {"SHELL": ""}), \
+                mock.patch.object(macros.shutil, "which", return_value=None):
+            macros.run_command("ls")
+        self.assertEqual(self.calls[-1][0], "/bin/sh")
 
     def test_terminal(self):
-        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/" + p if p == "ptyxis" else None), \
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/" + p if p in ("ptyxis", "bash") else None), \
                 mock.patch.dict(os.environ, {"TERMINAL": ""}):
             macros.run_command("htop", terminal=True)
         argv = self.calls[-1]
-        self.assertEqual(argv[:4], ["ptyxis", "--", "/bin/bash", "-lc"])
+        self.assertEqual(argv[:4], ["ptyxis", "--", "/usr/bin/bash", "-lc"])
         self.assertTrue(argv[4].startswith("htop\n"))
         self.assertIn("read -r _", argv[4])
+
+    def test_cosmic_terminal(self):
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/" + p if p in ("cosmic-term", "bash") else None), \
+                mock.patch.dict(os.environ, {"TERMINAL": ""}):
+            macros.run_command("htop", terminal=True)
+        self.assertEqual(self.calls[-1][:2], ["cosmic-term", "-e"])
+
+    def test_session_env_imports_from_systemd(self):
+        with mock.patch.object(macros.shutil, "which", return_value="/usr/bin/systemctl"), \
+                mock.patch.object(macros.subprocess, "check_output", return_value="WAYLAND_DISPLAY=wayland-0\nDISPLAY=:0\nUNRELATED=1\n"):
+            env = macros._session_env({"PATH": "/usr/bin"})
+        self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-0")
+        self.assertEqual(env["DISPLAY"], ":0")
+        self.assertNotIn("UNRELATED", env)
 
     def test_empty_command(self):
         with self.assertRaises(ValueError):
@@ -57,13 +78,26 @@ class Launch(unittest.TestCase):
 
     def test_open_app(self):
         d = tempfile.mkdtemp()
-        os.makedirs(os.path.join(d, "applications"))
+        os.makedirs(os.path.join(d, "applications", "vendor"))
         path = os.path.join(d, "applications", "demo.desktop")
-        open(path, "w").write("[Desktop Entry]\nType=Application\nName=Demo\nExec=true\n")
+        nested = os.path.join(d, "applications", "vendor", "sub.desktop")
+        with open(path, "w") as f:
+            f.write("[Desktop Entry]\nType=Application\nName=Demo\nExec=true\n")
+        with open(nested, "w") as f:
+            f.write("[Desktop Entry]\nType=Application\nName=Sub\nExec=true\n")
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_DATA_DIRS": d}), \
                 mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/gio" if p == "gio" else None):
             macros.open_app("demo")
-        self.assertEqual(self.calls[-1], ["gio", "launch", path])
+            self.assertEqual(self.calls[-1], ["gio", "launch", path])
+            apps = macros._scan_desktop_apps()
+            self.assertIn(("demo.desktop", "Demo"), apps)
+            self.assertIn(("vendor-sub.desktop", "Sub"), apps)
+            macros.open_app("vendor-sub.desktop")
+            self.assertEqual(self.calls[-1], ["gio", "launch", nested])
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_DATA_DIRS": d}), \
+                mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/gtk-launch" if p == "gtk-launch" else None):
+            macros.open_app("vendor-sub.desktop")
+            self.assertEqual(self.calls[-1], ["gtk-launch", "vendor-sub.desktop"])
         with self.assertRaises(RuntimeError):
             macros.open_app("not-installed.desktop")
 

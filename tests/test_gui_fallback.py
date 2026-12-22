@@ -26,7 +26,7 @@ class VersionCheck(unittest.TestCase):
 
 class UiFallback(unittest.TestCase):
     def run_ui(self, version, web=False):
-        api = SimpleNamespace(alive=lambda: True, port=47271)
+        api = SimpleNamespace(alive=lambda: True, port=47271, token="tok123")
         err = io.StringIO()
         with mock.patch.object(gui, "adw_version", return_value=version), \
                 mock.patch.object(gui, "main") as app, \
