@@ -115,7 +115,7 @@ if [ "$VM" = nix-flake ]; then
   N(){ U "set -o pipefail; $NIXENV; $*"; }; export -f N; export NIXENV
   run deps_for_source "pm_install curl xz-utils ca-certificates git xvfb xauth imagemagick dbus-user-session"
   get_source
-  run install_nix "set -o pipefail; curl -fsSL https://releases.nixos.org/nix/nix-2.31.2/install -o /tmp/nix-install && sh /tmp/nix-install --daemon --yes 2>&1 | tail -n 5 && printf 'experimental-features = nix-command flakes\n' >> /etc/nix/nix.conf && systemctl restart nix-daemon && $NIXENV && nix --version"
+  run install_nix "set -o pipefail; curl -fsSL https://releases.nixos.org/nix/nix-2.31.2/install -o /tmp/nix-install && HOME=/root sh /tmp/nix-install --daemon --yes 2>&1 | tail -n 5 && printf 'experimental-features = nix-command flakes\n' >> /etc/nix/nix.conf && systemctl restart nix-daemon && $NIXENV && nix --version"
   log "nix|$(N 'nix --version' 2>&1)"
   NIXPKGS=https://github.com/NixOS/nixpkgs/archive/1fbe61b5b2777efca71359c92e61e1a638760997.tar.gz   # nixos-26.11, 22 Dec 2026
   export NIXPKGS
