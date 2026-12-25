@@ -229,6 +229,10 @@ class Sequencer:
                 os.close(fd)
         return MACRO_KEY_CODES.get(code)
 
+    def poll_macro_key(self):
+        """Fast single-try poll of the macro key latch (used during chord detection)."""
+        return self.read_macro_key(timeout=0.015, tries=1)
+
     @staticmethod
     def present():
         return hidraw.find(VENDOR, PRODUCT, LIGHTING_INTERFACE) is not None

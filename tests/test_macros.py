@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from lumikey import macros
-from lumikey.config import expand, resolve_macro
+from lumikey.config import expand, format_trigger, normalize_trigger, resolve_macro
 
 
 class Keys(unittest.TestCase):
@@ -24,6 +24,33 @@ class Migration(unittest.TestCase):
         self.assertEqual(data["profiles"]["B"]["macros"], {"p3": 7, "p1": 8})
         self.assertEqual(data["macros"], {})
         self.assertNotIn("pkey_codes", data)
+
+    def test_migration_preserves_custom_combos(self):
+        from lumikey.config import _migrate
+        data = {"profiles": {"A": {"macros": {
+            "p1+p2": {"mode": "once", "actions": []},
+            "ctrl+p1": {"mode": "once", "actions": []},
+            "shift+0+1": {"mode": "once", "actions": []},
+        }}}}
+        _migrate(data)
+        self.assertEqual(set(data["profiles"]["A"]["macros"]), {"p1+p2", "ctrl+p1", "shift+0+1"})
+
+
+class TriggerNormalization(unittest.TestCase):
+    def test_valid_triggers(self):
+        self.assertEqual(normalize_trigger("p1"), "p1")
+        self.assertEqual(normalize_trigger("p2+p1"), "p1+p2")
+        self.assertEqual(normalize_trigger("Shift+lctrl+P3"), "ctrl+shift+p3")
+        self.assertEqual(normalize_trigger("shift+1+0"), "shift+0+1")
+        self.assertEqual(format_trigger("omen"), "OMEN key")
+        self.assertEqual(format_trigger("p1+p2"), "P1 + P2")
+        self.assertEqual(format_trigger("ctrl+shift+p3"), "Ctrl + Shift + P3")
+        self.assertEqual(format_trigger("shift+0+1"), "Shift + 0 + 1")
+
+    def test_invalid_triggers(self):
+        for bad in ("", "q", "ctrl", "ctrl+shift", "a+b", "p1+nonexistent"):
+            with self.assertRaises(ValueError, msg=f"should reject {bad!r}"):
+                normalize_trigger(bad)
 
 
 class MacroResolution(unittest.TestCase):

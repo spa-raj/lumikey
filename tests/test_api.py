@@ -34,8 +34,11 @@ class FakeKeyboard:
         self.effects.append((effect, kw))
 
     next_key = None
+    key_queue = None
 
-    def read_macro_key(self):
+    def read_macro_key(self, *a, **kw):
+        if self.key_queue:
+            return self.key_queue.pop(0)
         return self.next_key
 
     def close(self):
@@ -228,6 +231,68 @@ class Api(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body), {"gnome": True, "installed": False, "active": False})
         self.assertEqual(self.req("DELETE", "/api/gnome-focus")[0], 405)
+
+    def test_custom_combos_and_trigger_capture(self):
+        # Reject unnormalized or invalid triggers; accept canonical combos
+        self.assertEqual(self.req("PUT", "/api/macros", {"p2+p1": {"actions": []}})[0], 400)
+        self.assertEqual(self.req("PUT", "/api/macros", {"a+b": {"actions": []}})[0], 400)
+        combos = {
+            "p1": {"mode": "once", "actions": [{"type": "combo", "keys": "a"}]},
+            "p1+p2": {"mode": "once", "actions": [{"type": "combo", "keys": "b"}]},
+            "ctrl+p1": {"mode": "once", "actions": [{"type": "combo", "keys": "c"}]},
+            "shift+0+1": {"mode": "once", "actions": [{"type": "combo", "keys": "d"}]},
+        }
+        self.assertEqual(self.req("PUT", "/api/macros", combos)[0], 200)
+        self.assertEqual(self.req("PUT", "/api/profiles/ComboTest", {"mode": "layers", "layers": [], "macros": {}})[0], 200)
+        self.assertEqual(self.req("POST", "/api/active", {"name": "ComboTest"})[0], 200)
+
+        with mock.patch.object(self.app.macros, "run_action") as run:
+            # 1. Ctrl+P1 with the OMEN Sequencer firmware quirk (lctrl releases 1ms before F24)
+            self.kb.key_queue = ["p1", None]
+            self.app._on_key(29, 1, "/dev/input/event11")   # lctrl down
+            self.app._on_key(29, 0, "/dev/input/event11")   # firmware releases lctrl right before F24
+            self.app._on_key(194, 1, "/dev/input/event11")  # F24 down
+            self.app._on_key(194, 0, "/dev/input/event11")
+            time.sleep(0.32)
+            run.assert_called_with({"type": "combo", "keys": "c"})
+
+            # 2. P1+P2 simultaneous chord
+            run.reset_mock()
+            self.kb.key_queue = ["p2", "p1"]
+            self.app._on_key(194, 1, "/dev/input/event11")
+            self.app._on_key(194, 0, "/dev/input/event11")
+            time.sleep(0.25)
+            run.assert_called_with({"type": "combo", "keys": "b"})
+
+            # 3. Shift+0+1 regular-key combo
+            run.reset_mock()
+            self.app._on_key(42, 1, "/dev/input/event11")   # lshift
+            self.app._on_key(11, 1, "/dev/input/event11")   # 0
+            self.app._on_key(2, 1, "/dev/input/event11")    # 1
+            time.sleep(0.15)
+            run.assert_called_with({"type": "combo", "keys": "d"})
+            self.app._on_key(2, 0, "/dev/input/event11")
+            self.app._on_key(11, 0, "/dev/input/event11")
+            self.app._on_key(42, 0, "/dev/input/event11")
+
+            # 4. Trigger capture mode records without firing macros
+            run.reset_mock()
+            self.assertEqual(self.req("POST", "/api/capture/start", {"mode": "trigger"})[0], 200)
+            self.app._on_key(42, 1, "/dev/input/event11")   # lshift
+            self.app._on_key(11, 1, "/dev/input/event11")   # 0
+            self.app._on_key(2, 1, "/dev/input/event11")    # 1
+            self.app._on_key(2, 0, "/dev/input/event11")
+            self.app._on_key(11, 0, "/dev/input/event11")
+            self.app._on_key(42, 0, "/dev/input/event11")
+            cap = json.loads(self.req("GET", "/api/capture")[1])
+            self.assertEqual(cap["trigger"], "shift+0+1")
+            self.assertEqual(cap["label"], "Shift + 0 + 1")
+            stopped = json.loads(self.req("POST", "/api/capture/stop")[1])
+            self.assertEqual(stopped["trigger"], "shift+0+1")
+            run.assert_not_called()
+
+        self.kb.key_queue = None
+        self.assertEqual(self.req("PUT", "/api/macros", {})[0], 200)
 
 
 if __name__ == "__main__":
