@@ -106,7 +106,12 @@ code{background:var(--panel2);padding:1px 5px;border-radius:4px}
   </section>
 
   <section class="tab" id="tab-macros">
-    <div class="muted">Macros run when you press P1–P5 or the OMEN key. They belong to the current profile.</div>
+    <div class="row">
+      <label>Applies to</label>
+      <button id="ms-global" class="on">All profiles</button>
+      <button id="ms-profile">This profile only</button>
+      <span class="muted" id="ms-hint"></span>
+    </div>
     <div class="grid2" id="macros"></div>
   </section>
 
@@ -162,9 +167,12 @@ const clone = o => JSON.parse(JSON.stringify(o));
 
 let S = null;          // server state
 let P = null;          // profile being edited (the active one)
+let M = null;          // global default macros being edited
+let macroScope = "global";
 let activeLayer = -1;  // index of layer selected for key picking / painting
 let brush = "#e60012";
 let saveTimer = null;
+let saveMacrosTimer = null;
 
 const LABELS = {esc:"Esc",grave:"`",minus:"-",equal:"=",backspace:"Bksp",tab:"Tab",leftbrace:"[",rightbrace:"]",backslash:"\\",
   capslock:"Caps",semicolon:";",apostrophe:"'",enter:"Enter",lshift:"Shift",rshift:"Shift",comma:",",dot:".",slash:"/",
@@ -242,7 +250,13 @@ async function pollFrame() {
 // ---------------- state & header ----------------
 async function refresh(keepEdits) {
   S = await api("GET", "/api/state");
-  if (!keepEdits) { P = clone(S.config.profiles[S.config.active]); P.layers = P.layers || []; P.macros = P.macros || {}; P.hardware = P.hardware || {effect: "wave", theme: "galaxy", speed: "medium", direction: "right"}; }
+  if (!keepEdits) {
+    P = clone(S.config.profiles[S.config.active]);
+    P.layers = P.layers || [];
+    P.macros = P.macros || {};
+    P.hardware = P.hardware || {effect: "wave", theme: "galaxy", speed: "medium", direction: "right"};
+    M = clone(S.config.macros || {});
+  }
   const d = S.device;
   const dev = $("#dev");
   dev.textContent = d.connected ? "Keyboard connected" : "Keyboard not connected";
@@ -260,12 +274,31 @@ function renderAll() { renderMode(); renderHardware(); renderLayers(); renderMac
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
+    saveTimer = null;
     try { await api("PUT", "/api/profiles/" + encodeURIComponent(S.config.active), P); }
     catch (e) { toast("Not saved: " + e.message); }
   }, 250);
 }
+function saveMacros() {
+  clearTimeout(saveMacrosTimer);
+  saveMacrosTimer = setTimeout(async () => {
+    saveMacrosTimer = null;
+    try { await api("PUT", "/api/macros", M); }
+    catch (e) { toast("Macros not saved: " + e.message); }
+  }, 250);
+}
+async function flushSaves() {
+  if (saveTimer) {
+    clearTimeout(saveTimer); saveTimer = null;
+    try { await api("PUT", "/api/profiles/" + encodeURIComponent(S.config.active), P); } catch (e) {}
+  }
+  if (saveMacrosTimer) {
+    clearTimeout(saveMacrosTimer); saveMacrosTimer = null;
+    try { await api("PUT", "/api/macros", M); } catch (e) {}
+  }
+}
 
-$("#profile").onchange = async e => { await api("POST", "/api/active", {name: e.target.value}); activeLayer = -1; await refresh(); renderAll(); };
+$("#profile").onchange = async e => { await flushSaves(); await api("POST", "/api/active", {name: e.target.value}); activeLayer = -1; await refresh(); renderAll(); };
 $("#bright").oninput = e => { $("#brightv").textContent = e.target.value + "%"; clearTimeout(e.target._h); e.target._h = setTimeout(() => api("POST", "/api/brightness", {value: +e.target.value}), 120); };
 async function newProfile(prof) {
   const name = prompt("Profile name:"); if (!name) return;
@@ -417,19 +450,21 @@ function renderLayers() {
 // ---------------- macros ----------------
 const ACTIONS = {combo: "key combo", text: "type text", key: "single key", delay: "wait (ms)", app: "open app", command: "run command", profile: "switch profile", brightness: "brightness"};
 let APPS = null;
-function actionRow(list, i, rerender) {
+$("#ms-global").onclick = () => { macroScope = "global"; renderMacros(); };
+$("#ms-profile").onclick = () => { macroScope = "profile"; renderMacros(); };
+function actionRow(list, i, rerender, saveFn = save) {
   const a = list[i];
-  const t = el("select", {on: {change: e => { list[i] = {type: e.target.value}; rerender(); save(); }}});
+  const t = el("select", {on: {change: e => { list[i] = {type: e.target.value}; rerender(); saveFn(); }}});
   for (const [k, v] of Object.entries(ACTIONS)) t.append(el("option", {value: k, selected: k === a.type}, v));
-  const field = (key, ph, cls = "wide") => el("input", {class: cls, placeholder: ph, value: a[key] ?? "", on: {input: e => { a[key] = key === "ms" ? +e.target.value : e.target.value; save(); }}});
+  const field = (key, ph, cls = "wide") => el("input", {class: cls, placeholder: ph, value: a[key] ?? "", on: {input: e => { a[key] = key === "ms" ? +e.target.value : e.target.value; saveFn(); }}});
   let f;
   if (a.type === "combo") f = field("keys", "ctrl+shift+t");
   else if (a.type === "text") f = field("text", "text to type (US layout)");
   else if (a.type === "key") { f = el("span", {class: "colors"}, field("key", "a / enter / f13", ""),
-      (() => { const s = el("select", {on: {change: e => { a.state = e.target.value; save(); }}}); for (const o of ["tap", "press", "release"]) s.append(el("option", {value: o, selected: (a.state || "tap") === o}, o)); return s; })()); }
+      (() => { const s = el("select", {on: {change: e => { a.state = e.target.value; saveFn(); }}}); for (const o of ["tap", "press", "release"]) s.append(el("option", {value: o, selected: (a.state || "tap") === o}, o)); return s; })()); }
   else if (a.type === "delay") f = field("ms", "100", "");
   else if (a.type === "app") {
-    const s = el("select", {class: "wide", on: {change: e => { a.app = e.target.value; save(); }}});
+    const s = el("select", {class: "wide", on: {change: e => { a.app = e.target.value; saveFn(); }}});
     s.append(el("option", {value: ""}, "Choose an app…"));
     for (const ap of (APPS || [])) s.append(el("option", {value: ap.id, selected: a.app === ap.id}, ap.name));
     if (a.app && !(APPS || []).some(ap => ap.id === a.app)) s.append(el("option", {value: a.app, selected: true}, a.app));
@@ -439,35 +474,72 @@ function actionRow(list, i, rerender) {
     f = el("span", {class: "colors", style: "flex:1"},
       field("cmd", "e.g. notify-send done"),
       el("label", {class: "muted", style: "min-width:0;white-space:nowrap"},
-        el("input", {type: "checkbox", checked: !!a.terminal, on: {change: e => { a.terminal = e.target.checked; save(); }}}), " terminal"));
+        el("input", {type: "checkbox", checked: !!a.terminal, on: {change: e => { a.terminal = e.target.checked; saveFn(); }}}), " terminal"));
   }
-  else if (a.type === "profile") { f = el("select", {on: {change: e => { a.name = e.target.value; save(); }}}); for (const n of Object.keys(S.config.profiles)) f.append(el("option", {value: n, selected: a.name === n}, n)); if (!a.name) a.name = Object.keys(S.config.profiles)[0]; }
+  else if (a.type === "profile") { f = el("select", {on: {change: e => { a.name = e.target.value; saveFn(); }}}); for (const n of Object.keys(S.config.profiles)) f.append(el("option", {value: n, selected: a.name === n}, n)); if (!a.name) a.name = Object.keys(S.config.profiles)[0]; }
   else if (a.type === "brightness") f = field("value", "50, +10 or -10", "");
   return el("div", {class: "act"}, t, f,
-    el("button", {class: "small", on: {click: () => { list.splice(i, 1); rerender(); save(); }}}, "✕"));
+    el("button", {class: "small", on: {click: () => { list.splice(i, 1); rerender(); saveFn(); }}}, "✕"));
 }
 function renderMacros() {
+  const isProfile = macroScope === "profile";
+  const target = isProfile ? P.macros : M;
+  const saveFn = isProfile ? save : saveMacros;
+  $("#ms-global").classList.toggle("on", !isProfile);
+  $("#ms-profile").classList.toggle("on", isProfile);
+  $("#ms-hint").textContent = isProfile
+    ? `Overrides for "${S.config.active}". Unset keys use the defaults from All profiles.`
+    : "Default macros run in every profile unless a profile overrides that key.";
   const box = $("#macros"); box.innerHTML = "";
   for (const pk of Object.keys(S.macro_triggers)) {
     const card = el("div", {class: "card"});
     const draw = () => {
       card.innerHTML = "";
-      const m = P.macros[pk];
-      card.append(el("div", {class: "layerhead"}, el("b", {}, S.macro_triggers[pk]), el("span", {class: "spacer"}),
-        m ? el("button", {class: "small", on: {click: () => { delete P.macros[pk]; draw(); save(); }}}, "Remove") :
-            el("button", {class: "small primary", on: {click: () => { P.macros[pk] = {mode: "once", actions: []}; draw(); save(); }}}, "Add macro")));
-      if (!m) { card.append(el("div", {class: "muted"}, "No macro")); return; }
-      const mode = el("select", {on: {change: e => { m.mode = e.target.value; save(); }}});
+      const gm = M[pk];
+      const gmActive = !!(gm && !gm.disabled && (gm.actions || []).length);
+      const pm = P.macros[pk];
+      const pmOverrides = !!(pm && (pm.disabled || (pm.actions || []).length));
+      const m = target[pk];
+      const headKids = [el("b", {}, S.macro_triggers[pk])];
+      if (!isProfile && pmOverrides) headKids.push(el("span", {class: "pill"}, `Overridden in ${S.config.active}`));
+      if (isProfile && m && !m.disabled && gmActive) headKids.push(el("span", {class: "pill"}, "Custom"));
+      headKids.push(el("span", {class: "spacer"}));
+      if (m && m.disabled) {
+        headKids.push(el("button", {class: "small primary", on: {click: () => { delete m.disabled; if (isProfile && !(m.actions || []).length && gmActive) Object.assign(m, clone(gm)); draw(); saveFn(); }}}, "Enable"));
+        headKids.push(el("button", {class: "small", on: {click: () => { delete target[pk]; draw(); saveFn(); }}}, isProfile && gmActive ? "Use default" : "Remove"));
+      } else if (m) {
+        headKids.push(el("button", {class: "small", on: {click: () => { delete target[pk]; draw(); saveFn(); }}}, isProfile && gmActive ? "Use default" : "Remove"));
+      } else {
+        if (isProfile && gmActive) {
+          headKids.push(el("button", {class: "small", on: {click: () => { target[pk] = {mode: "once", actions: [], disabled: true}; draw(); saveFn(); }}}, "Disable here"));
+          headKids.push(el("button", {class: "small primary", on: {click: () => { target[pk] = clone(gm); delete target[pk].disabled; draw(); saveFn(); }}}, "Override"));
+        } else {
+          headKids.push(el("button", {class: "small primary", on: {click: () => { target[pk] = {mode: "once", actions: []}; draw(); saveFn(); }}}, "Add macro"));
+        }
+      }
+      card.append(el("div", {class: "layerhead"}, ...headKids));
+      if (!m) {
+        const note = isProfile && gmActive ? "Using default from All profiles"
+          : (pk === "omen" && S.config.omen_key_opens_app ? "Opens Lumikey" : "No macro");
+        card.append(el("div", {class: "muted"}, note));
+        return;
+      }
+      if (m.disabled) {
+        card.append(el("div", {class: "muted"}, isProfile && gmActive ? "Disabled in this profile" : "Disabled"));
+        return;
+      }
+      const mode = el("select", {on: {change: e => { m.mode = e.target.value; saveFn(); }}});
       for (const [k, v] of Object.entries({once: "play once", while_held: "repeat while held", toggle: "toggle repeat"})) mode.append(el("option", {value: k, selected: (m.mode || "once") === k}, v));
       card.append(el("div", {class: "row"}, el("label", {}, "When pressed"), mode));
       const acts = el("div", {class: "actions"});
-      m.actions.forEach((_, i) => acts.append(actionRow(m.actions, i, draw)));
+      m.actions = m.actions || [];
+      m.actions.forEach((_, i) => acts.append(actionRow(m.actions, i, draw, saveFn)));
       card.append(acts);
       const rec = el("button", {class: "small", on: {click: async () => {
-        if (rec.dataset.on) { const r = await api("POST", "/api/capture/stop"); m.actions.push(...r.events); delete rec.dataset.on; draw(); save(); toast(`Recorded ${r.events.filter(e => e.type === "key").length} key events`); }
+        if (rec.dataset.on) { const r = await api("POST", "/api/capture/stop"); m.actions.push(...r.events); delete rec.dataset.on; draw(); saveFn(); toast(`Recorded ${r.events.filter(e => e.type === "key").length} key events`); }
         else { await api("POST", "/api/capture/start", {mode: "record"}); rec.dataset.on = 1; rec.textContent = "■ Stop recording"; rec.classList.add("on"); toast("Recording: type on the keyboard"); } }}}, "● Record");
       card.append(el("div", {class: "row"},
-        el("button", {class: "small", on: {click: () => { m.actions.push({type: "combo", keys: ""}); draw(); save(); }}}, "+ Action"),
+        el("button", {class: "small", on: {click: () => { m.actions.push({type: "combo", keys: ""}); draw(); saveFn(); }}}, "+ Action"),
         rec,
         el("button", {class: "small", on: {click: async () => { try { await api("POST", "/api/macro/test", m); toast("Played"); } catch (e) { toast(e.message); } }}}, "▶ Test")));
     };

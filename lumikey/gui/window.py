@@ -109,9 +109,12 @@ class Window(Adw.ApplicationWindow):
         self.api = Client()
         self.S = None            # service state
         self.P = None            # active profile (edited copy)
+        self.M = {}              # global default macros (edited copy)
         self.active_layer = -1
         self.brush = "#e60012"
         self._save_src = None
+        self._save_macros_src = None
+        self._macro_scope = "global"
         self._rebuilding = False
         self._frame_busy = False
         self._preview = None     # (spec json, effect) for onboard-effect preview
@@ -322,6 +325,13 @@ class Window(Adw.ApplicationWindow):
                 self.api.call_sync("PUT", "/api/profiles/" + GLib.uri_escape_string(name, None, False), self.P)
             except Exception:
                 pass
+        if self._save_macros_src:
+            GLib.source_remove(self._save_macros_src)
+            self._save_macros_src = None
+            try:
+                self.api.call_sync("PUT", "/api/macros", self.M)
+            except Exception:
+                pass
 
     def _poll_settings(self):
         # refresh faster while Settings is open, so "Try it" reacts quickly
@@ -344,8 +354,24 @@ class Window(Adw.ApplicationWindow):
         P.setdefault("macros", {})
         P.setdefault("hardware", {"effect": "wave", "theme": "galaxy", "speed": "medium", "direction": "right"})
         self.P = P
+        self.M = copy.deepcopy(self.S["config"].get("macros") or {})
         if self.active_layer >= len(P["layers"]):
             self.active_layer = -1
+
+    def save_macros(self):
+        if self._rebuilding:
+            return
+        if self._save_macros_src:
+            GLib.source_remove(self._save_macros_src)
+
+        def go():
+            self._save_macros_src = None
+            body = copy.deepcopy(self.M)
+            self.S["config"]["macros"] = copy.deepcopy(body)
+            self.api.call("PUT", "/api/macros", body,
+                          fail=lambda e: self.toast(f"Couldn’t save macros: {e}"))
+            return False
+        self._save_macros_src = GLib.timeout_add(200, go)
 
     def save(self):
         if self._rebuilding:
@@ -456,6 +482,7 @@ class Window(Adw.ApplicationWindow):
 
     def _switch_profile(self, name):
         self.profile_pop.popdown()
+        self.save_now()
         self.active_layer = -1
         self.api.call("POST", "/api/active", {"name": name}, done=lambda _: self.refresh(full=True),
                       fail=self.toast)
@@ -1055,12 +1082,40 @@ class Window(Adw.ApplicationWindow):
                     c = c.get_next_sibling()
 
     # ---- macros
+    def _set_macro_scope(self, scope):
+        if self._rebuilding or self._macro_scope == scope:
+            return
+        self._macro_scope = scope
+        self._open_macro = None
+        GLib.idle_add(lambda: (self.rebuild_all(), False)[1])
+
     def _build_macros(self):
         page = self.macro_page
         self._clear_page(page)
-        g = self._add_group(page, Adw.PreferencesGroup(
-            title="Macros",
-            description="Choose what P1–P5 and the OMEN key do in this profile. Switch a key on to edit its steps."))
+        active = self.S["config"]["active"]
+        scope_g = self._add_group(page, Adw.PreferencesGroup())
+        scope_row = Adw.ActionRow(
+            title="Applies to",
+            subtitle="Default macros work in every profile. Override a key in one profile when you need something different.")
+        seg = Gtk.Box(css_classes=["linked"], valign=Gtk.Align.CENTER)
+        b1 = Gtk.ToggleButton(label="All profiles")
+        b2 = Gtk.ToggleButton(label="This profile only", group=b1)
+        (b2 if self._macro_scope == "profile" else b1).set_active(True)
+        b1.connect("toggled", lambda b: b.get_active() and self._set_macro_scope("global"))
+        b2.connect("toggled", lambda b: b.get_active() and self._set_macro_scope("profile"))
+        seg.append(b1)
+        seg.append(b2)
+        scope_row.add_suffix(seg)
+        scope_g.add(scope_row)
+
+        if self._macro_scope == "profile":
+            g = self._add_group(page, Adw.PreferencesGroup(
+                title=f"Overrides for {GLib.markup_escape_text(active)}",
+                description="Keys left off here use the default from All profiles. Switch a key on to customise it for this profile."))
+        else:
+            g = self._add_group(page, Adw.PreferencesGroup(
+                title="Default macros",
+                description="Choose what P1–P5 and the OMEN key do in every profile. Switch a key on to edit its steps."))
         self._macro_list = g
         for trig in TRIGGERS:
             self._macro_group(page, trig)
@@ -1088,15 +1143,64 @@ class Window(Adw.ApplicationWindow):
 
     def _macro_group(self, page, trig):
         g = self._macro_list
-        macros = self.P["macros"]
+        is_profile = self._macro_scope == "profile"
+        macros = self.P["macros"] if is_profile else self.M
+        save_fn = self.save if is_profile else self.save_macros
+        active_name = self.S["config"]["active"]
+        omen_default = self.S["config"].get("omen_key_opens_app", True)
+        gm = self.M.get(trig)
+        gm_active = bool(gm and not gm.get("disabled") and gm.get("actions"))
+        pm = self.P["macros"].get(trig)
+        pm_overrides = bool(pm and (pm.get("disabled") or pm.get("actions")))
         title = TRIGGER_LABELS.get(trig, trig)
         m = macros.get(trig)
         on = bool(m) and not m.get("disabled")
-        row = Adw.ExpanderRow(title=title, subtitle=GLib.markup_escape_text(self._macro_summary(m)),
+
+        if is_profile:
+            if m is None:
+                if gm_active:
+                    subtitle = f"Using default · {self._steps_text(gm)}"
+                elif trig == "omen" and omen_default:
+                    subtitle = "Opens Lumikey"
+                else:
+                    subtitle = "Off"
+            elif m.get("disabled"):
+                if gm_active:
+                    subtitle = "Disabled in this profile"
+                elif trig == "omen" and omen_default:
+                    subtitle = "Opens Lumikey"
+                else:
+                    subtitle = self._macro_summary(m)
+            else:
+                subtitle = f"Custom · {self._macro_summary(m)}" if gm_active else self._macro_summary(m)
+        else:
+            if on:
+                subtitle = self._macro_summary(m)
+                if pm_overrides:
+                    subtitle += f" · overridden in {active_name}"
+            elif trig == "omen" and omen_default:
+                subtitle = "Opens Lumikey"
+            else:
+                subtitle = self._macro_summary(m)
+
+        row = Adw.ExpanderRow(title=title, subtitle=GLib.markup_escape_text(subtitle),
                               show_enable_switch=True, enable_expansion=on)
-        if trig == "omen" and not on and self.S["config"].get("omen_key_opens_app", True):
-            row.set_subtitle("Opens Lumikey")
         row.set_expanded(on and getattr(self, "_open_macro", None) == trig)
+
+        if is_profile and gm_active and m is None:
+            dis = Gtk.Button(label="Disable", valign=Gtk.Align.CENTER,
+                             tooltip_text="Disable the default macro in this profile")
+            dis.add_css_class("flat")
+            dis.connect("clicked", lambda *_: (
+                macros.__setitem__(trig, {"mode": "once", "actions": [], "disabled": True}),
+                save_fn(), self.rebuild_all()))
+            row.add_suffix(dis)
+        elif is_profile and gm_active and m is not None and m.get("disabled"):
+            rst = Gtk.Button(label="Use default", valign=Gtk.Align.CENTER,
+                             tooltip_text="Use the default macro from All profiles")
+            rst.add_css_class("flat")
+            rst.connect("clicked", lambda *_: (macros.pop(trig, None), save_fn(), self.rebuild_all()))
+            row.add_suffix(rst)
 
         def toggle(r, _):
             if self._rebuilding:
@@ -1105,12 +1209,18 @@ class Window(Adw.ApplicationWindow):
             if r.get_enable_expansion():
                 if cur:
                     cur.pop("disabled", None)
+                    if is_profile and not cur.get("actions") and gm_active:
+                        cur["mode"] = gm.get("mode", "once")
+                        cur["actions"] = copy.deepcopy(gm.get("actions", []))
+                elif is_profile and gm_active:
+                    macros[trig] = copy.deepcopy(gm)
+                    macros[trig].pop("disabled", None)
                 else:
                     macros[trig] = {"mode": "once", "actions": []}
                 self._open_macro = trig
             elif cur:
                 cur["disabled"] = True
-            self.save()
+            save_fn()
             GLib.idle_add(lambda: (self.rebuild_all(), False)[1])
         row.connect("notify::enable-expansion", toggle)
         row.connect("notify::expanded", lambda r, _: r.get_expanded() and setattr(self, "_open_macro", trig))
@@ -1118,15 +1228,17 @@ class Window(Adw.ApplicationWindow):
         if not m:
             return
         row.add_row(combo_row("When pressed", list(MACRO_MODES), m.get("mode", "once"),
-                              lambda v: (m.__setitem__("mode", v), self.save()), MACRO_MODES))
+                              lambda v: (m.__setitem__("mode", v), save_fn()), MACRO_MODES))
         acts = m.setdefault("actions", [])
         for i, a in enumerate(acts):
-            row.add_row(self._action_row(acts, i))
+            row.add_row(self._action_row(acts, i, save_fn))
 
         bar = Adw.ActionRow(title="Add a step", subtitle="Or record what you type")
-        remove = Gtk.Button(label="Remove macro", valign=Gtk.Align.CENTER)
-        remove.add_css_class("destructive-action")
-        remove.connect("clicked", lambda *_: (macros.pop(trig, None), self.save(), self.rebuild_all()))
+        remove = Gtk.Button(label="Use default" if (is_profile and gm_active) else "Remove macro",
+                            valign=Gtk.Align.CENTER)
+        if not (is_profile and gm_active):
+            remove.add_css_class("destructive-action")
+        remove.connect("clicked", lambda *_: (macros.pop(trig, None), save_fn(), self.rebuild_all()))
         add = Gtk.MenuButton(icon_name="list-add-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Add step")
         menu = Gio.Menu()
         for k, v in ACTION_NAMES.items():
@@ -1136,11 +1248,11 @@ class Window(Adw.ApplicationWindow):
         if self.lookup_action(aname):
             self.remove_action(aname)
         act = Gio.SimpleAction.new(aname, GLib.VariantType.new("s"))
-        act.connect("activate", lambda a, v: (acts.append(self._new_action(v.get_string())), self.save(),
+        act.connect("activate", lambda a, v: (acts.append(self._new_action(v.get_string())), save_fn(),
                                               setattr(self, "_open_macro", trig), self.rebuild_all()))
         self.add_action(act)
         rec = Gtk.ToggleButton(label="Record", valign=Gtk.Align.CENTER, tooltip_text="Record what you type")
-        rec.connect("toggled", self._record, acts)
+        rec.connect("toggled", self._record, acts, save_fn)
         test = Gtk.Button(label="Test", valign=Gtk.Align.CENTER, tooltip_text="Play this macro now")
         test.connect("clicked", lambda *_: self.api.call("POST", "/api/macro/test", m,
                                                          done=lambda _: self.toast("Macro played"), fail=self.toast))
@@ -1148,7 +1260,7 @@ class Window(Adw.ApplicationWindow):
         bar.add_suffix(test)
         bar.add_suffix(add)
         row.add_row(bar)
-        rm_row = Adw.ActionRow(title="Remove this macro")
+        rm_row = Adw.ActionRow(title="Revert to default macro" if (is_profile and gm_active) else "Remove this macro")
         rm_row.add_suffix(remove)
         row.add_row(rm_row)
 
@@ -1170,7 +1282,8 @@ class Window(Adw.ApplicationWindow):
     def _app_name(self, app_id):
         return dict(self._installed_apps()).get(app_id, app_id or "an app")
 
-    def _action_row(self, acts, i):
+    def _action_row(self, acts, i, save_fn=None):
+        save_fn = save_fn or self.save
         a = acts[i]
         t = a.get("type")
         row = Adw.ActionRow(title=ACTION_NAMES.get(t, t))
@@ -1188,7 +1301,7 @@ class Window(Adw.ApplicationWindow):
                     except ValueError:
                         return
                 a[key] = v
-                self.save()
+                save_fn()
             e.connect("changed", ch)
             return e
         if t == "combo":
@@ -1200,7 +1313,7 @@ class Window(Adw.ApplicationWindow):
             dd = Gtk.DropDown.new_from_strings(["tap", "press", "release"])
             dd.set_selected(["tap", "press", "release"].index(a.get("state", "tap")))
             dd.set_valign(Gtk.Align.CENTER)
-            dd.connect("notify::selected", lambda d, _: (a.__setitem__("state", ["tap", "press", "release"][d.get_selected()]), self.save()))
+            dd.connect("notify::selected", lambda d, _: (a.__setitem__("state", ["tap", "press", "release"][d.get_selected()]), save_fn()))
             row.add_suffix(dd)
         elif t == "delay":
             row.set_subtitle("milliseconds")
@@ -1210,7 +1323,7 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(entry("cmd", "e.g. ~/scripts/deploy.sh && notify-send done"))
             term = Gtk.CheckButton(label="In terminal", active=bool(a.get("terminal")), valign=Gtk.Align.CENTER,
                                    tooltip_text="Open a terminal window to show the output")
-            term.connect("toggled", lambda c: (a.__setitem__("terminal", c.get_active()), self.save()))
+            term.connect("toggled", lambda c: (a.__setitem__("terminal", c.get_active()), save_fn()))
             row.add_suffix(term)
         elif t == "app":
             apps = [("", "Choose an app…")] + self._installed_apps()
@@ -1226,7 +1339,7 @@ class Window(Adw.ApplicationWindow):
             def pick(d, _):
                 if d.get_selected() < len(ids):
                     a["app"] = ids[d.get_selected()]
-                    self.save()
+                    save_fn()
             dd.connect("notify::selected", pick)
             row.add_suffix(dd)
         elif t == "profile":
@@ -1235,17 +1348,18 @@ class Window(Adw.ApplicationWindow):
             if a.get("name") in names:
                 dd.set_selected(names.index(a["name"]))
             dd.set_valign(Gtk.Align.CENTER)
-            dd.connect("notify::selected", lambda d, _: (a.__setitem__("name", names[d.get_selected()]), self.save()))
+            dd.connect("notify::selected", lambda d, _: (a.__setitem__("name", names[d.get_selected()]), save_fn()))
             row.add_suffix(dd)
         elif t == "brightness":
             row.set_subtitle("A number, or +10 / -10")
             row.add_suffix(entry("value", "+10", 90))
         rm = icon_button("user-trash-symbolic", "Remove step",
-                         lambda: (acts.pop(i), self.save(), self.rebuild_all()))
+                         lambda: (acts.pop(i), save_fn(), self.rebuild_all()))
         row.add_suffix(rm)
         return row
 
-    def _record(self, btn, acts):
+    def _record(self, btn, acts, save_fn=None):
+        save_fn = save_fn or self.save
         if btn.get_active():
             btn.set_label("Stop")
             btn.add_css_class("destructive-action")
@@ -1256,7 +1370,7 @@ class Window(Adw.ApplicationWindow):
             def done(r):
                 ev = r.get("events", [])
                 acts.extend(ev)
-                self.save()
+                save_fn()
                 self.toast(f"Recorded {len([e for e in ev if e.get('type') == 'key']) // 2} keys")
                 self.rebuild_all()
             self.api.call("POST", "/api/capture/stop", done=done, fail=self.toast)

@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from lumikey import macros
-from lumikey.config import expand
+from lumikey.config import expand, resolve_macro
 
 
 class Keys(unittest.TestCase):
@@ -22,7 +22,49 @@ class Migration(unittest.TestCase):
         _migrate(data)
         self.assertEqual(data["profiles"]["A"]["macros"], {"p1": 1, "p2": 2, "p3": 3, "p4": 4, "p5": 5, "omen": 6})
         self.assertEqual(data["profiles"]["B"]["macros"], {"p3": 7, "p1": 8})
+        self.assertEqual(data["macros"], {})
         self.assertNotIn("pkey_codes", data)
+
+
+class MacroResolution(unittest.TestCase):
+    def _cfg(self, global_macros=None, profile_macros=None):
+        return {
+            "active": "A",
+            "macros": global_macros or {},
+            "profiles": {
+                "A": {"macros": profile_macros or {}},
+                "B": {"macros": {}},
+            },
+        }
+
+    def test_falls_back_to_global_default(self):
+        g = {"mode": "once", "actions": [{"type": "combo", "keys": "ctrl+c"}]}
+        cfg = self._cfg(global_macros={"p1": g})
+        self.assertEqual(resolve_macro(cfg, "p1"), g)
+        self.assertEqual(resolve_macro(cfg, "p1", "B"), g)
+
+    def test_profile_override_wins_over_global(self):
+        g = {"mode": "once", "actions": [{"type": "combo", "keys": "ctrl+c"}]}
+        p = {"mode": "once", "actions": [{"type": "combo", "keys": "ctrl+v"}]}
+        cfg = self._cfg(global_macros={"p1": g}, profile_macros={"p1": p})
+        self.assertEqual(resolve_macro(cfg, "p1", "A"), p)
+        self.assertEqual(resolve_macro(cfg, "p1", "B"), g)
+
+    def test_profile_disabled_suppresses_global(self):
+        g = {"mode": "once", "actions": [{"type": "combo", "keys": "ctrl+c"}]}
+        cfg = self._cfg(global_macros={"p1": g}, profile_macros={"p1": {"mode": "once", "actions": [], "disabled": True}})
+        self.assertIsNone(resolve_macro(cfg, "p1", "A"))
+        self.assertEqual(resolve_macro(cfg, "p1", "B"), g)
+
+    def test_empty_actions_does_not_block_fallback(self):
+        g = {"mode": "once", "actions": [{"type": "combo", "keys": "ctrl+c"}]}
+        cfg = self._cfg(
+            global_macros={"p1": g, "p2": {"mode": "once", "actions": []}},
+            profile_macros={"p1": {"mode": "once", "actions": []}, "omen": {"mode": "once", "actions": []}},
+        )
+        self.assertEqual(resolve_macro(cfg, "p1", "A"), g)
+        self.assertIsNone(resolve_macro(cfg, "p2", "A"))
+        self.assertIsNone(resolve_macro(cfg, "omen", "A"))
 
 
 class Launch(unittest.TestCase):
