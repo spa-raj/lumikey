@@ -22,6 +22,16 @@ const IFACE_XML = `
 </node>
 `;
 
+function isWindowMaximized(win) {
+    if (!win)
+        return false;
+    if (typeof win.is_maximized === 'function')
+        return win.is_maximized();
+    if (typeof win.get_maximized === 'function')
+        return win.get_maximized() === Meta.MaximizeFlags.BOTH;
+    return Boolean(win.maximized_horizontally && win.maximized_vertically);
+}
+
 function maximizeWindow(win) {
     if (!win)
         return;
@@ -54,6 +64,9 @@ function pickBestWindow(windows) {
         return null;
     const normal = windows.filter(w => w && !w.skip_taskbar);
     const pool = normal.length > 0 ? normal : windows;
+    const focused = global.display.focus_window;
+    if (focused && pool.includes(focused))
+        return focused;
     return pool.reduce((best, w) =>
         (w.get_user_time?.() ?? 0) > (best.get_user_time?.() ?? 0) ? w : best, pool[0]);
 }
@@ -178,6 +191,11 @@ export default class LumikeyFocusExtension extends Extension {
         }
 
         if (win) {
+            const isFocused = Boolean(win.has_focus?.() || global.display.focus_window === win);
+            if (!win.minimized && isFocused && isWindowMaximized(win)) {
+                win.minimize();
+                return true;
+            }
             this._focusWindow(win, Boolean(maximize));
             return true;
         }

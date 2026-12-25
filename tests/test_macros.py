@@ -209,7 +209,7 @@ class Launch(unittest.TestCase):
         check_mock.assert_not_called()
 
     def test_sway_focus_and_maximize(self):
-        tree = '{"nodes": [{"id": 42, "app_id": "spotify", "fullscreen_mode": 0}]}'
+        tree = '{"nodes": [{"id": 42, "app_id": "spotify", "fullscreen_mode": 0, "focused": false}]}'
         run_calls = []
         with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/swaymsg" if p == "swaymsg" else None), \
                 mock.patch.object(macros.subprocess, "check_output", return_value=tree), \
@@ -218,6 +218,52 @@ class Launch(unittest.TestCase):
                                   env={"SWAYSOCK": "/run/user/1000/sway-ipc.sock"})
         self.assertTrue(ok)
         self.assertEqual(run_calls, [["swaymsg", "[con_id=42] focus, fullscreen enable"]])
+
+    def test_sway_minimizes_when_already_focused_and_maximized(self):
+        tree = '{"nodes": [{"id": 42, "app_id": "spotify", "fullscreen_mode": 1, "focused": true}]}'
+        run_calls = []
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/swaymsg" if p == "swaymsg" else None), \
+                mock.patch.object(macros.subprocess, "check_output", return_value=tree), \
+                mock.patch.object(macros.subprocess, "run", side_effect=lambda argv, **kw: run_calls.append(argv)):
+            ok = macros.focus_app("spotify_spotify.desktop", wm_class="spotify", maximize=True,
+                                  env={"SWAYSOCK": "/run/user/1000/sway-ipc.sock"})
+        self.assertTrue(ok)
+        self.assertEqual(run_calls, [["swaymsg", "[con_id=42] move scratchpad"]])
+
+    def test_wmctrl_minimizes_when_already_focused_and_maximized(self):
+        run_calls = []
+
+        def fake_check(argv, **kw):
+            if argv[0] == "wmctrl":
+                return "0x02a00003  0 spotify.Spotify  host Spotify\n"
+            if argv[:2] == ["xprop", "-root"]:
+                return "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x2a00003\n"
+            return "_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ\n"
+
+        with mock.patch.object(macros.shutil, "which",
+                               side_effect=lambda p: "/usr/bin/" + p if p in ("wmctrl", "xprop", "xdotool") else None), \
+                mock.patch.object(macros.subprocess, "check_output", side_effect=fake_check), \
+                mock.patch.object(macros.subprocess, "run", side_effect=lambda argv, **kw: run_calls.append(argv)):
+            ok = macros.focus_app("spotify_spotify.desktop", wm_class="spotify", maximize=True,
+                                  env={"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"})
+        self.assertTrue(ok)
+        self.assertEqual(run_calls, [["xdotool", "windowminimize", "0x02a00003"]])
+
+    def test_hyprland_minimizes_when_already_focused_and_maximized(self):
+        run_calls = []
+
+        def fake_check(argv, **kw):
+            if argv[1] == "clients":
+                return '[{"address": "0xabc", "class": "spotify", "fullscreen": 1}]'
+            return '{"address": "0xabc"}'
+
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/hyprctl" if p == "hyprctl" else None), \
+                mock.patch.object(macros.subprocess, "check_output", side_effect=fake_check), \
+                mock.patch.object(macros.subprocess, "run", side_effect=lambda argv, **kw: run_calls.append(argv)):
+            ok = macros.focus_app("spotify_spotify.desktop", wm_class="spotify", maximize=True,
+                                  env={"HYPRLAND_INSTANCE_SIGNATURE": "sig"})
+        self.assertTrue(ok)
+        self.assertEqual(run_calls, [["hyprctl", "dispatch", "movetoworkspacesilent", "special:minimized,address:0xabc"]])
 
     def test_install_and_uninstall_gnome_helper(self):
         d = tempfile.mkdtemp()

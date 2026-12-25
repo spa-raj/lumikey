@@ -441,33 +441,43 @@ def _try_hyprland_focus(desktop_id, wm_class, maximize, env):
         clients = json.loads(out)
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
-    for c in clients:
-        names = {(c.get("class") or "").lower(), (c.get("initialClass") or "").lower()}
-        if names & targets and c.get("address"):
-            try:
-                subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{c['address']}"],
-                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                if maximize and not c.get("fullscreen"):
-                    subprocess.run(["hyprctl", "dispatch", "fullscreen", "1"],
-                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                return True
-            except (OSError, subprocess.SubprocessError):
-                return False
-    return False
+    active_addr = None
+    try:
+        active = json.loads(subprocess.check_output(["hyprctl", "activewindow", "-j"], env=env, text=True, timeout=2))
+        active_addr = active.get("address")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    matches = [
+        c for c in clients
+        if ({(c.get("class") or "").lower(), (c.get("initialClass") or "").lower()} & targets) and c.get("address")
+    ]
+    if not matches:
+        return False
+    c = next((m for m in matches if m["address"] == active_addr), matches[0])
+    try:
+        if c["address"] == active_addr and c.get("fullscreen"):
+            subprocess.run(["hyprctl", "dispatch", "movetoworkspacesilent", f"special:minimized,address:{c['address']}"],
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+            return True
+        subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{c['address']}"],
+                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        if maximize and not c.get("fullscreen"):
+            subprocess.run(["hyprctl", "dispatch", "fullscreen", "1"],
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
-def _sway_find(node, targets):
+def _sway_find_all(node, targets, out):
     app_id = (node.get("app_id") or "").lower()
     props = node.get("window_properties") or {}
     cls = (props.get("class") or "").lower()
     inst = (props.get("instance") or "").lower()
     if node.get("id") and ({app_id, cls, inst} & targets):
-        return node["id"], bool(node.get("fullscreen_mode"))
+        out.append((node["id"], bool(node.get("fullscreen_mode")), bool(node.get("focused"))))
     for child in (node.get("nodes") or []) + (node.get("floating_nodes") or []):
-        found = _sway_find(child, targets)
-        if found is not None:
-            return found
-    return None
+        _sway_find_all(child, targets, out)
 
 
 def _try_sway_focus(desktop_id, wm_class, maximize, env):
@@ -476,21 +486,40 @@ def _try_sway_focus(desktop_id, wm_class, maximize, env):
     targets = _match_targets(desktop_id, wm_class)
     try:
         out = subprocess.check_output(["swaymsg", "-t", "get_tree"], env=env, text=True, timeout=2)
-        found = _sway_find(json.loads(out), targets)
+        matches = []
+        _sway_find_all(json.loads(out), targets, matches)
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
-    if found is None:
+    if not matches:
         return False
-    con_id, is_fullscreen = found
-    cmd = f"[con_id={con_id}] focus"
-    if maximize and not is_fullscreen:
-        cmd += ", fullscreen enable"
+    con_id, is_fullscreen, is_focused = next((m for m in matches if m[2]), matches[0])
+    if is_focused and is_fullscreen:
+        cmd = f"[con_id={con_id}] move scratchpad"
+    else:
+        cmd = f"[con_id={con_id}] focus"
+        if maximize and not is_fullscreen:
+            cmd += ", fullscreen enable"
     try:
         subprocess.run(["swaymsg", cmd],
                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
         return True
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def _x11_is_focused_maximized(wid, env):
+    if not shutil.which("xprop"):
+        return False
+    try:
+        active = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"], env=env, text=True, timeout=1)
+        active_hex = active.rsplit("#", 1)[-1].strip().split(",")[0].strip()
+        if int(active_hex, 16) != int(wid, 16):
+            return False
+        state = subprocess.check_output(["xprop", "-id", wid, "_NET_WM_STATE"], env=env, text=True, timeout=1)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    return ("_NET_WM_STATE_MAXIMIZED_VERT" in state and "_NET_WM_STATE_MAXIMIZED_HORZ" in state
+            and "_NET_WM_STATE_HIDDEN" not in state)
 
 
 def _try_wmctrl_focus(desktop_id, wm_class, maximize, env):
@@ -503,6 +532,7 @@ def _try_wmctrl_focus(desktop_id, wm_class, maximize, env):
         out = subprocess.check_output(["wmctrl", "-lx"], env=env, text=True, timeout=2)
     except (OSError, subprocess.SubprocessError):
         return False
+    wids = []
     for line in out.splitlines():
         parts = line.split(None, 4)
         if len(parts) < 3:
@@ -510,16 +540,28 @@ def _try_wmctrl_focus(desktop_id, wm_class, maximize, env):
         wid, cls_field = parts[0], parts[2].lower()
         cls_parts = set(cls_field.split(".")) | {cls_field}
         if cls_parts & targets:
-            try:
-                subprocess.run(["wmctrl", "-i", "-a", wid],
-                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                if maximize:
-                    subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"],
+            wids.append(wid)
+    if not wids:
+        return False
+    if shutil.which("xdotool"):
+        for wid in wids:
+            if _x11_is_focused_maximized(wid, env):
+                try:
+                    subprocess.run(["xdotool", "windowminimize", wid],
                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                return True
-            except (OSError, subprocess.SubprocessError):
-                return False
-    return False
+                    return True
+                except (OSError, subprocess.SubprocessError):
+                    return False
+    wid = wids[0]
+    try:
+        subprocess.run(["wmctrl", "-i", "-a", wid],
+                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        if maximize:
+            subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"],
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def focus_app(desktop_id, wm_class="", maximize=False, env=None):
