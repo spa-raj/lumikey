@@ -1,0 +1,15 @@
+{
+  "uuid": "lumikey-focus@spa-raj.github.io",
+  "name": "Lumikey Window Focus Helper",
+  "description": "Allows Lumikey app macros to raise, focus, and optionally maximize windows on GNOME Wayland.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "url": "https://github.com/spa-raj/lumikey",
+  "version": 1
+}

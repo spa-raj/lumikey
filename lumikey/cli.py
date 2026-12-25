@@ -153,6 +153,27 @@ def cmd_status(a, api):
         print(f"input {n}: {e}")
 
 
+def cmd_gnome_focus(a, api):
+    from .macros import gnome_helper_status, install_gnome_helper, uninstall_gnome_helper
+    if a.install:
+        st = install_gnome_helper()
+        if st["active"]:
+            print("GNOME window focus helper installed and active.")
+        elif st["needs_relogin"]:
+            print("GNOME window focus helper installed and enabled. Log out and back in so GNOME Shell activates it.")
+        else:
+            print("GNOME window focus helper installed.")
+        return
+    if a.uninstall:
+        uninstall_gnome_helper()
+        print("GNOME window focus helper removed.")
+        return
+    st = gnome_helper_status()
+    print(f"gnome session: {'yes' if st['gnome'] else 'no'}")
+    print(f"installed: {'yes' if st['installed'] else 'no'}")
+    print(f"active: {'yes' if st['active'] else 'no'}")
+
+
 def cmd_learn(a, api):
     print("Nothing to learn any more: Lumikey asks the keyboard which macro key was pressed.")
 
@@ -225,6 +246,10 @@ def main(argv=None):
     p.add_argument("keys", nargs="+")
     p.add_argument("--seconds", type=float, default=3)
     sub.add_parser("list-keys", help="key and group names")
+    p = sub.add_parser("gnome-focus", help="install or check the GNOME Wayland window focus/maximize helper")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--install", action="store_true", help="install and enable the GNOME Shell helper extension")
+    g.add_argument("--uninstall", action="store_true", help="remove the GNOME Shell helper extension")
     p = sub.add_parser("daemon", help="run the service in the foreground")
     p.add_argument("--port", type=int)
 

@@ -36,7 +36,14 @@ from .config import CONFIG_DIR, GROUPS, Config, resolve_macro
 from .devices import sequencer as SEQ
 from .engine import Engine
 from .inputdev import KeyReader
-from .macros import MacroPlayer, _spawn
+from .macros import (
+    MacroPlayer,
+    _spawn,
+    focus_app,
+    gnome_helper_status,
+    install_gnome_helper,
+    uninstall_gnome_helper,
+)
 from .screen import ScreenSource
 
 DEFAULT_PORT = 47271
@@ -146,6 +153,8 @@ class App:
     def open_ui(self):
         from . import gui
         if gui.available():
+            if focus_app("io.github.spa_raj.Lumikey.desktop", maximize=False):
+                return
             pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             env = dict(os.environ)
             env["PYTHONPATH"] = pkg_root + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
@@ -345,6 +354,8 @@ def validate_macros(macros):
                     "combo", "text", "key", "delay", "command", "app", "profile", "brightness"):
                 bad = a.get("type") if isinstance(a, dict) else a
                 raise ValueError(f"unknown macro action {bad!r}")
+            if a.get("type") == "app" and "maximize" in a and not isinstance(a["maximize"], bool):
+                raise ValueError("maximize must be true or false")
 
 
 def validate_profile(p):
@@ -428,6 +439,8 @@ def make_handler(app):
                     return self._send(200, app.state())
                 if path == "/api/macros":
                     return self._send(200, {"macros": app.cfg.snapshot().get("macros", {})})
+                if path == "/api/gnome-focus":
+                    return self._send(200, gnome_helper_status())
                 if path == "/api/apps":
                     from .macros import installed_apps
                     return self._send(200, {"apps": [{"id": i, "name": n} for i, n in installed_apps()]})
@@ -495,6 +508,15 @@ def make_handler(app):
                     keys = body.get("keys") or []
                     slots = [int(s) for s in body.get("slots") or []]
                     app.engine.identify(keys + slots, float(body.get("seconds", 2)))
+                elif path == "/api/gnome-focus":
+                    if method != "POST":
+                        return self._send(405, {"error": "method not allowed"})
+                    action = body.get("action", "install")
+                    if action == "install":
+                        return self._send(200, install_gnome_helper())
+                    if action == "uninstall":
+                        return self._send(200, uninstall_gnome_helper())
+                    raise ValueError(f"unknown action {action!r}")
                 elif path == "/api/open":
                     app.open_ui()
                 else:

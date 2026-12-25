@@ -15,7 +15,9 @@ and a play mode:
     "toggle"      press to start repeating, press again to stop
 """
 
+import ast
 import glob
+import json
 import os
 import shutil
 import subprocess
@@ -24,6 +26,11 @@ import time
 import uuid
 
 from . import uinput
+
+GNOME_EXT_UUID = "lumikey-focus@spa-raj.github.io"
+GNOME_DBUS_NAME = "io.github.spa_raj.Lumikey.WindowHelper"
+GNOME_DBUS_PATH = "/io/github/spa_raj/Lumikey/WindowHelper"
+GNOME_EXT_SRC = os.path.join(os.path.dirname(__file__), "gnome_extension", GNOME_EXT_UUID)
 
 
 class MacroPlayer:
@@ -98,7 +105,7 @@ class MacroPlayer:
         elif t == "command":
             run_command(a.get("cmd", ""), terminal=bool(a.get("terminal")), log=self.app.log)
         elif t == "app":
-            open_app(a.get("app", ""), log=self.app.log)
+            open_app(a.get("app", ""), log=self.app.log, maximize=bool(a.get("maximize", False)))
         elif t == "profile":
             self.app.set_active(a["name"])
         elif t == "brightness":
@@ -274,17 +281,275 @@ def _desktop_id(path):
     return os.path.basename(path)
 
 
-def open_app(app_id, log=print):
+def _desktop_wm_class(path):
+    """Read StartupWMClass from a .desktop file's [Desktop Entry] section, or ''."""
+    try:
+        in_entry = False
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                s = line.strip()
+                if s.startswith("["):
+                    in_entry = (s == "[Desktop Entry]")
+                elif in_entry and s.startswith("StartupWMClass="):
+                    return s.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def _gnome_ext_dest():
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.join(data_home, "gnome-shell", "extensions", GNOME_EXT_UUID)
+
+
+def is_gnome_session(env=None):
+    e = _session_env(env)
+    return "gnome" in (e.get("XDG_CURRENT_DESKTOP") or "").lower()
+
+
+def _gnome_helper_active(env=None):
+    gdbus = shutil.which("gdbus")
+    if not gdbus:
+        return False
+    try:
+        res = subprocess.run(
+            [gdbus, "call", "--session",
+             "--dest", "org.freedesktop.DBus",
+             "--object-path", "/org/freedesktop/DBus",
+             "--method", "org.freedesktop.DBus.NameHasOwner",
+             GNOME_DBUS_NAME],
+            env=_session_env(env), capture_output=True, text=True, timeout=2,
+        )
+        return res.returncode == 0 and "true" in res.stdout.lower()
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def gnome_helper_status(env=None):
+    e = _session_env(env)
+    installed = os.path.isfile(os.path.join(_gnome_ext_dest(), "extension.js"))
+    active = _gnome_helper_active(e) if installed else False
+    return {"gnome": is_gnome_session(e), "installed": installed, "active": active}
+
+
+def _gsettings_list_edit(key, uuid_str, add, env):
+    gsettings = shutil.which("gsettings")
+    if not gsettings:
+        return
+    try:
+        out = subprocess.check_output(
+            [gsettings, "get", "org.gnome.shell", key],
+            env=env, stderr=subprocess.DEVNULL, text=True, timeout=2,
+        ).strip()
+        if out.startswith("@as "):
+            out = out[4:].strip()
+        items = list(ast.literal_eval(out)) if out else []
+        if not isinstance(items, list):
+            return
+    except (OSError, subprocess.SubprocessError, ValueError, SyntaxError):
+        return
+    changed = False
+    if add and uuid_str not in items:
+        items.append(uuid_str)
+        changed = True
+    elif not add and uuid_str in items:
+        items = [x for x in items if x != uuid_str]
+        changed = True
+    if not changed:
+        return
+    val = "@as []" if not items else "[" + ", ".join(repr(x) for x in items) + "]"
+    try:
+        subprocess.run(
+            [gsettings, "set", "org.gnome.shell", key, val],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def install_gnome_helper(enable=True, env=None):
+    """Install (and enable) the bundled GNOME Shell focus helper extension for the user."""
+    if not os.path.isdir(GNOME_EXT_SRC):
+        raise RuntimeError(f"bundled GNOME extension not found at {GNOME_EXT_SRC}")
+    dest = _gnome_ext_dest()
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.copytree(GNOME_EXT_SRC, dest, dirs_exist_ok=True)
+    e = _session_env(env)
+    if enable:
+        if shutil.which("gnome-extensions"):
+            try:
+                subprocess.run(
+                    ["gnome-extensions", "enable", GNOME_EXT_UUID],
+                    env=e, capture_output=True, text=True, timeout=5,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+        # Pre-register in enabled-extensions so GNOME Shell enables it on next login too.
+        _gsettings_list_edit("disabled-extensions", GNOME_EXT_UUID, False, e)
+        _gsettings_list_edit("enabled-extensions", GNOME_EXT_UUID, True, e)
+    st = gnome_helper_status(e)
+    st["needs_relogin"] = bool(st["gnome"] and not st["active"])
+    return st
+
+
+def uninstall_gnome_helper(env=None):
+    e = _session_env(env)
+    if shutil.which("gnome-extensions"):
+        try:
+            subprocess.run(
+                ["gnome-extensions", "disable", GNOME_EXT_UUID],
+                env=e, capture_output=True, text=True, timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _gsettings_list_edit("enabled-extensions", GNOME_EXT_UUID, False, e)
+    dest = _gnome_ext_dest()
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    return gnome_helper_status(e)
+
+
+def _match_targets(desktop_id, wm_class):
+    stem = desktop_id[:-8] if desktop_id.endswith(".desktop") else desktop_id
+    return {s.lower() for s in (wm_class, stem) if s}
+
+
+def _try_gnome_focus(desktop_id, wm_class, maximize, env):
+    gdbus = shutil.which("gdbus")
+    if not gdbus:
+        return False
+    try:
+        res = subprocess.run(
+            [gdbus, "call", "--session",
+             "--dest", GNOME_DBUS_NAME,
+             "--object-path", GNOME_DBUS_PATH,
+             "--method", f"{GNOME_DBUS_NAME}.OpenOrFocus",
+             desktop_id, wm_class or "", "true" if maximize else "false"],
+            env=env, capture_output=True, text=True, timeout=2,
+        )
+        return res.returncode == 0 and "true" in res.stdout.lower()
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _try_hyprland_focus(desktop_id, wm_class, maximize, env):
+    if not env.get("HYPRLAND_INSTANCE_SIGNATURE") or not shutil.which("hyprctl"):
+        return False
+    targets = _match_targets(desktop_id, wm_class)
+    try:
+        out = subprocess.check_output(["hyprctl", "clients", "-j"], env=env, text=True, timeout=2)
+        clients = json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    for c in clients:
+        names = {(c.get("class") or "").lower(), (c.get("initialClass") or "").lower()}
+        if names & targets and c.get("address"):
+            try:
+                subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{c['address']}"],
+                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                if maximize and not c.get("fullscreen"):
+                    subprocess.run(["hyprctl", "dispatch", "fullscreen", "1"],
+                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                return True
+            except (OSError, subprocess.SubprocessError):
+                return False
+    return False
+
+
+def _sway_find(node, targets):
+    app_id = (node.get("app_id") or "").lower()
+    props = node.get("window_properties") or {}
+    cls = (props.get("class") or "").lower()
+    inst = (props.get("instance") or "").lower()
+    if node.get("id") and ({app_id, cls, inst} & targets):
+        return node["id"], bool(node.get("fullscreen_mode"))
+    for child in (node.get("nodes") or []) + (node.get("floating_nodes") or []):
+        found = _sway_find(child, targets)
+        if found is not None:
+            return found
+    return None
+
+
+def _try_sway_focus(desktop_id, wm_class, maximize, env):
+    if not env.get("SWAYSOCK") or not shutil.which("swaymsg"):
+        return False
+    targets = _match_targets(desktop_id, wm_class)
+    try:
+        out = subprocess.check_output(["swaymsg", "-t", "get_tree"], env=env, text=True, timeout=2)
+        found = _sway_find(json.loads(out), targets)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    if found is None:
+        return False
+    con_id, is_fullscreen = found
+    cmd = f"[con_id={con_id}] focus"
+    if maximize and not is_fullscreen:
+        cmd += ", fullscreen enable"
+    try:
+        subprocess.run(["swaymsg", cmd],
+                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _try_wmctrl_focus(desktop_id, wm_class, maximize, env):
+    if not shutil.which("wmctrl"):
+        return False
+    if env.get("XDG_SESSION_TYPE") == "wayland" or not env.get("DISPLAY"):
+        return False
+    targets = _match_targets(desktop_id, wm_class)
+    try:
+        out = subprocess.check_output(["wmctrl", "-lx"], env=env, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for line in out.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 3:
+            continue
+        wid, cls_field = parts[0], parts[2].lower()
+        cls_parts = set(cls_field.split(".")) | {cls_field}
+        if cls_parts & targets:
+            try:
+                subprocess.run(["wmctrl", "-i", "-a", wid],
+                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                if maximize:
+                    subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"],
+                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                return True
+            except (OSError, subprocess.SubprocessError):
+                return False
+    return False
+
+
+def focus_app(desktop_id, wm_class="", maximize=False, env=None):
+    """Bring an already-running app window to the front (and optionally maximize it).
+
+    On GNOME Wayland with the optional Lumikey Window Focus Helper extension enabled,
+    this also launches the app with proper activation (and maximizes it once mapped).
+    Returns True if handled, False to fall back to launching via gio / gtk-launch.
+    """
+    e = _session_env(env)
+    for fn in (_try_gnome_focus, _try_hyprland_focus, _try_sway_focus, _try_wmctrl_focus):
+        if fn(desktop_id, wm_class, maximize, e):
+            return True
+    return False
+
+
+def open_app(app_id, log=print, maximize=False):
     """Open an installed app by its desktop id, e.g. 'firefox_firefox.desktop'."""
     if not app_id:
         raise ValueError("choose an app for this step")
     path = _desktop_file(app_id)
     if not path:
         raise RuntimeError(f"app {app_id!r} isn't installed")
+    did = _desktop_id(path)
+    if focus_app(did, wm_class=_desktop_wm_class(path), maximize=maximize):
+        return None
     if shutil.which("gio"):
         return _spawn(["gio", "launch", path], "app", log)
     if shutil.which("gtk-launch"):
-        return _spawn(["gtk-launch", _desktop_id(path)], "app", log)
+        return _spawn(["gtk-launch", did], "app", log)
     raise RuntimeError("can't open apps: install 'gio' (glib2 / libglib2.0-bin) or 'gtk-launch'")
 
 

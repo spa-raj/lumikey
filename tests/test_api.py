@@ -215,6 +215,20 @@ class Api(unittest.TestCase):
         # Clean up global macros so other tests stay isolated
         self.assertEqual(self.req("PUT", "/api/macros", {})[0], 200)
 
+    def test_app_maximize_validation_and_gnome_focus_endpoint(self):
+        self.assertEqual(self.req("PUT", "/api/macros", {
+            "p1": {"mode": "once", "actions": [{"type": "app", "app": "demo.desktop", "maximize": True}]},
+        })[0], 200)
+        self.assertEqual(self.req("PUT", "/api/macros", {
+            "p1": {"mode": "once", "actions": [{"type": "app", "app": "demo.desktop", "maximize": "yes"}]},
+        })[0], 400)
+        self.assertEqual(self.req("PUT", "/api/macros", {})[0], 200)
+        with mock.patch.object(daemon, "gnome_helper_status", return_value={"gnome": True, "installed": False, "active": False}):
+            code, body = self.req("GET", "/api/gnome-focus")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body), {"gnome": True, "installed": False, "active": False})
+        self.assertEqual(self.req("DELETE", "/api/gnome-focus")[0], 405)
+
 
 if __name__ == "__main__":
     unittest.main()
