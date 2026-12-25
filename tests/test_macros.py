@@ -208,6 +208,17 @@ class Launch(unittest.TestCase):
         self.assertFalse(ok)
         check_mock.assert_not_called()
 
+    def test_sway_focus_and_maximize(self):
+        tree = '{"nodes": [{"id": 42, "app_id": "spotify", "fullscreen_mode": 0}]}'
+        run_calls = []
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/swaymsg" if p == "swaymsg" else None), \
+                mock.patch.object(macros.subprocess, "check_output", return_value=tree), \
+                mock.patch.object(macros.subprocess, "run", side_effect=lambda argv, **kw: run_calls.append(argv)):
+            ok = macros.focus_app("spotify_spotify.desktop", wm_class="spotify", maximize=True,
+                                  env={"SWAYSOCK": "/run/user/1000/sway-ipc.sock"})
+        self.assertTrue(ok)
+        self.assertEqual(run_calls, [["swaymsg", "[con_id=42] focus, fullscreen enable"]])
+
     def test_install_and_uninstall_gnome_helper(self):
         d = tempfile.mkdtemp()
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_CURRENT_DESKTOP": "ubuntu:GNOME",

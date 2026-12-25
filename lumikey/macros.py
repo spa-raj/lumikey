@@ -462,7 +462,7 @@ def _sway_find(node, targets):
     cls = (props.get("class") or "").lower()
     inst = (props.get("instance") or "").lower()
     if node.get("id") and ({app_id, cls, inst} & targets):
-        return node["id"]
+        return node["id"], bool(node.get("fullscreen_mode"))
     for child in (node.get("nodes") or []) + (node.get("floating_nodes") or []):
         found = _sway_find(child, targets)
         if found is not None:
@@ -476,13 +476,17 @@ def _try_sway_focus(desktop_id, wm_class, maximize, env):
     targets = _match_targets(desktop_id, wm_class)
     try:
         out = subprocess.check_output(["swaymsg", "-t", "get_tree"], env=env, text=True, timeout=2)
-        con_id = _sway_find(json.loads(out), targets)
+        found = _sway_find(json.loads(out), targets)
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
-    if con_id is None:
+    if found is None:
         return False
+    con_id, is_fullscreen = found
+    cmd = f"[con_id={con_id}] focus"
+    if maximize and not is_fullscreen:
+        cmd += ", fullscreen enable"
     try:
-        subprocess.run(["swaymsg", f"[con_id={con_id}]", "focus"],
+        subprocess.run(["swaymsg", cmd],
                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
         return True
     except (OSError, subprocess.SubprocessError):
