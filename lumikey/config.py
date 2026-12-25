@@ -7,6 +7,7 @@ import tempfile
 import threading
 
 from .devices.sequencer import KEYS as SEQ_KEYS
+from .layout import EVDEV_TO_NAME, GEOMETRY
 
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "lumikey")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -96,9 +97,96 @@ DEFAULT = {
 
 
 MACRO_KEYS = ("p1", "p2", "p3", "p4", "p5", "omen")
+MODIFIER_KEYS = ("ctrl", "alt", "shift", "super")
+MOD_ALIASES = {
+    "lctrl": "ctrl", "rctrl": "ctrl", "control": "ctrl",
+    "lalt": "alt", "ralt": "alt",
+    "lshift": "shift", "rshift": "shift",
+    "lmeta": "super", "rmeta": "super", "meta": "super", "win": "super", "cmd": "super",
+}
+_REGULAR_KEYS = frozenset(
+    k for k in (set(GEOMETRY) | set(EVDEV_TO_NAME.values()))
+    if k not in MACRO_KEYS and k not in MOD_ALIASES and k != "fn"
+)
+_KEY_LABELS = {
+    "ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "super": "Super",
+    "p1": "P1", "p2": "P2", "p3": "P3", "p4": "P4", "p5": "P5", "omen": "OMEN",
+    "esc": "Esc", "space": "Space", "enter": "Enter", "backspace": "Backspace",
+    "tab": "Tab", "capslock": "CapsLock", "grave": "`", "minus": "-", "equal": "=",
+    "leftbrace": "[", "rightbrace": "]", "backslash": "\\", "semicolon": ";",
+    "apostrophe": "'", "comma": ",", "dot": ".", "slash": "/",
+    "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+    "pageup": "PgUp", "pagedown": "PgDn", "insert": "Ins", "delete": "Del",
+    "home": "Home", "end": "End", "print": "PrtSc", "pause": "Pause",
+    "scrolllock": "ScrLk", "numlock": "NumLock", "menu": "Menu",
+    "media_prev": "Prev", "media_play": "Play", "media_stop": "Stop", "media_next": "Next",
+}
 # 0.3.0 picked macros by gesture, before the per-key query was known.
 _GESTURE_TO_KEY = {"press": "p1", "double": "p2", "hold": "p3",
                    "ctrl+press": "p4", "shift+press": "p5", "alt+press": "omen"}
+
+
+def normalize_trigger(trigger):
+    """Validate and canonicalize a macro trigger such as 'p1', 'p1+p2', 'ctrl+p1', or 'shift+0+1'."""
+    if isinstance(trigger, str):
+        raw = [p.strip().lower() for p in trigger.split("+")]
+    else:
+        raw = [str(p).strip().lower() for p in trigger]
+    if not raw or any(not p for p in raw):
+        raise ValueError("empty trigger")
+    seen = set()
+    for p in raw:
+        canon = MOD_ALIASES.get(p, p)
+        if canon not in MODIFIER_KEYS and canon not in MACRO_KEYS and canon not in _REGULAR_KEYS:
+            raise ValueError(f"unknown trigger key {p!r}")
+        seen.add(canon)
+    mods = [k for k in MODIFIER_KEYS if k in seen]
+    macros = [k for k in MACRO_KEYS if k in seen]
+    regs = sorted(k for k in seen if k in _REGULAR_KEYS)
+    total = len(mods) + len(macros) + len(regs)
+    if total == 1:
+        if len(macros) != 1:
+            raise ValueError("a single-key trigger must be one of P1–P5 or OMEN")
+    else:
+        if not macros and not regs:
+            raise ValueError("a combo must include at least one non-modifier key")
+        if not mods and not macros:
+            raise ValueError("a combo must include a modifier or a macro key (P1–P5 / OMEN)")
+    return "+".join(mods + macros + regs)
+
+
+def is_valid_trigger(trigger):
+    if not isinstance(trigger, str):
+        return False
+    try:
+        return normalize_trigger(trigger) == trigger
+    except ValueError:
+        return False
+
+
+def trigger_parts(trigger):
+    """Return (mods_frozenset, macros_frozenset, regular_keys_frozenset) for a trigger."""
+    parts = normalize_trigger(trigger).split("+")
+    return (
+        frozenset(p for p in parts if p in MODIFIER_KEYS),
+        frozenset(p for p in parts if p in MACRO_KEYS),
+        frozenset(p for p in parts if p in _REGULAR_KEYS),
+    )
+
+
+def format_trigger(trigger):
+    """Human-readable label for a trigger, e.g. 'ctrl+p1' -> 'Ctrl + P1'."""
+    if trigger == "omen":
+        return "OMEN key"
+    out = []
+    for p in str(trigger).split("+"):
+        if p in _KEY_LABELS:
+            out.append(_KEY_LABELS[p])
+        elif p.startswith("kp"):
+            out.append("Num " + p[2:].upper())
+        else:
+            out.append(p.upper())
+    return " + ".join(out)
 
 
 def _migrate(data):
@@ -107,12 +195,12 @@ def _migrate(data):
         data["macros"] = {}
     for prof in data.get("profiles", {}).values():
         macros = prof.get("macros") or {}
-        if all(k in MACRO_KEYS for k in macros):
+        if all(is_valid_trigger(k) for k in macros):
             continue
-        new = {k: v for k, v in macros.items() if k in MACRO_KEYS}
+        new = {k: v for k, v in macros.items() if is_valid_trigger(k)}
         extra = []
         for k, v in macros.items():
-            if k in MACRO_KEYS:
+            if is_valid_trigger(k):
                 continue
             key = _GESTURE_TO_KEY.get(k)
             if key and key not in new:
@@ -127,6 +215,19 @@ def _migrate(data):
         prof["macros"] = new
     for old in ("pkey_codes", "grab_nodes"):
         data.pop(old, None)
+
+
+def all_active_triggers(data, profile_name=None):
+    """Return the set of valid trigger strings that currently have an active macro (or OMEN default)."""
+    if not isinstance(data, dict):
+        return set()
+    name = data.get("active") if profile_name is None else profile_name
+    prof = (data.get("profiles") or {}).get(name) or {}
+    keys = set(data.get("macros") or {}) | set(prof.get("macros") or {})
+    out = {k for k in keys if is_valid_trigger(k) and resolve_macro(data, k, name) is not None}
+    if data.get("omen_key_opens_app", True):
+        out.add("omen")
+    return out
 
 
 def resolve_macro(data, key, profile_name=None):

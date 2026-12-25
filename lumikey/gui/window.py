@@ -11,7 +11,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from .. import __version__
 from .. import color as C
 from .. import effects as E
-from ..config import GROUPS, expand
+from ..config import GROUPS, MACRO_KEYS, expand, format_trigger
 from ..devices import sequencer as SEQ
 from .client import Client, ServiceDown
 from .stage import Stage
@@ -1120,6 +1120,106 @@ class Window(Adw.ApplicationWindow):
         for trig in TRIGGERS:
             self._macro_group(page, trig)
 
+        custom_keys = sorted((set(self.M) | set(self.P["macros"])) - set(TRIGGERS))
+        cg = self._add_group(page, Adw.PreferencesGroup(
+            title="Custom combos",
+            description="Combine macro keys (like P1 + P2) or modifiers (like Ctrl + P1 or Shift + 0 + 1)."))
+        add_btn = Gtk.Button(label="Add combo", valign=Gtk.Align.CENTER)
+        add_btn.add_css_class("suggested-action")
+        add_btn.connect("clicked", lambda *_: self._open_add_combo_dialog())
+        cg.set_header_suffix(add_btn)
+        if custom_keys:
+            for trig in custom_keys:
+                self._macro_group(page, trig, target_group=cg)
+        else:
+            cg.add(Adw.ActionRow(
+                title="No custom combos yet",
+                subtitle="Click Add combo to record a combination on your keyboard."))
+
+    def _open_add_combo_dialog(self):
+        dlg = Adw.AlertDialog(
+            heading="Record macro combo",
+            body="Press your key combination on the HP OMEN Sequencer (for example P1 + P2, Ctrl + P1, or Shift + 0 + 1).")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=6, margin_bottom=6)
+        preview = Gtk.Label(label="Waiting for keys…", css_classes=["title-3"])
+        hint = Gtk.Label(label="Hold modifiers with a key, or press macro keys together.",
+                         css_classes=["dim-label"], wrap=True, justify=Gtk.Justification.CENTER)
+        retry = Gtk.Button(label="Record again", halign=Gtk.Align.CENTER, visible=False)
+        box.append(preview)
+        box.append(hint)
+        box.append(retry)
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("add", "Add combo")
+        dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_response_enabled("add", False)
+
+        state = {"trigger": None, "src": None, "closed": False}
+
+        def start_capture():
+            state["trigger"] = None
+            preview.set_label("Waiting for keys…")
+            hint.set_label("Hold modifiers with a key, or press macro keys together.")
+            retry.set_visible(False)
+            dlg.set_response_enabled("add", False)
+            self.api.call("POST", "/api/capture/start", {"mode": "trigger"}, fail=self.toast)
+
+        def poll():
+            if state["closed"]:
+                state["src"] = None
+                return False
+
+            def done(r):
+                if state["closed"]:
+                    return
+                if r.get("trigger"):
+                    if state["trigger"] != r["trigger"]:
+                        state["trigger"] = r["trigger"]
+                        preview.set_label(r.get("label") or format_trigger(r["trigger"]))
+                        parts = r["trigger"].split("+")
+                        has_macro = any(p in MACRO_KEYS for p in parts)
+                        hint.set_label(
+                            "Ready to add." if has_macro else
+                            "Ready to add. Note: regular key combos also pass through to the active app."
+                        )
+                        retry.set_visible(True)
+                        dlg.set_response_enabled("add", True)
+                elif r.get("error"):
+                    hint.set_label(r["error"])
+
+            self.api.call("GET", "/api/capture", done=done, fail=lambda *_: None)
+            return True
+
+        retry.connect("clicked", lambda *_: start_capture())
+
+        def on_response(_d, resp):
+            state["closed"] = True
+            if state["src"]:
+                GLib.source_remove(state["src"])
+                state["src"] = None
+            self.api.call("POST", "/api/capture/stop", fail=lambda *_: None)
+            trig = state["trigger"]
+            if resp != "add" or not trig:
+                return
+            is_profile = self._macro_scope == "profile"
+            macros = self.P["macros"] if is_profile else self.M
+            save_fn = self.save if is_profile else self.save_macros
+            if trig not in macros:
+                macros[trig] = {"mode": "once", "actions": []}
+                save_fn()
+            elif macros[trig].get("disabled"):
+                macros[trig].pop("disabled", None)
+                save_fn()
+            self._open_macro = trig
+            if trig in TRIGGERS:
+                self.toast(f"{format_trigger(trig)} is already in the list above")
+            self.rebuild_all()
+
+        dlg.connect("response", on_response)
+        start_capture()
+        state["src"] = GLib.timeout_add(150, poll)
+        dlg.present(self)
+
     def _macro_summary(self, m):
         if not m:
             return "Off"
@@ -1141,8 +1241,8 @@ class Window(Adw.ApplicationWindow):
         more = f" + {len(acts) - 1} more" if len(acts) > 1 else ""
         return f"{desc}{more}"
 
-    def _macro_group(self, page, trig):
-        g = self._macro_list
+    def _macro_group(self, page, trig, target_group=None):
+        g = target_group or self._macro_list
         is_profile = self._macro_scope == "profile"
         macros = self.P["macros"] if is_profile else self.M
         save_fn = self.save if is_profile else self.save_macros
@@ -1152,7 +1252,7 @@ class Window(Adw.ApplicationWindow):
         gm_active = bool(gm and not gm.get("disabled") and gm.get("actions"))
         pm = self.P["macros"].get(trig)
         pm_overrides = bool(pm and (pm.get("disabled") or pm.get("actions")))
-        title = TRIGGER_LABELS.get(trig, trig)
+        title = TRIGGER_LABELS.get(trig, format_trigger(trig))
         m = macros.get(trig)
         on = bool(m) and not m.get("disabled")
 
@@ -1240,11 +1340,12 @@ class Window(Adw.ApplicationWindow):
             remove.add_css_class("destructive-action")
         remove.connect("clicked", lambda *_: (macros.pop(trig, None), save_fn(), self.rebuild_all()))
         add = Gtk.MenuButton(icon_name="list-add-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Add step")
+        safe_trig = "".join(c if c.isalnum() or c in ".-" else "-" for c in trig)
+        aname = f"addaction-{safe_trig}"
         menu = Gio.Menu()
         for k, v in ACTION_NAMES.items():
-            menu.append(v, f"win.addaction-{trig}::{k}")
+            menu.append(v, f"win.{aname}::{k}")
         add.set_menu_model(menu)
-        aname = f"addaction-{trig}"
         if self.lookup_action(aname):
             self.remove_action(aname)
         act = Gio.SimpleAction.new(aname, GLib.VariantType.new("s"))

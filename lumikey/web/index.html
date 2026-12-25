@@ -110,7 +110,20 @@ code{background:var(--panel2);padding:1px 5px;border-radius:4px}
       <label>Applies to</label>
       <button id="ms-global" class="on">All profiles</button>
       <button id="ms-profile">This profile only</button>
-      <span class="muted" id="ms-hint"></span>
+      <span class="spacer"></span>
+      <button id="add-combo" class="primary small">+ Add combo</button>
+    </div>
+    <div class="muted" id="ms-hint" style="margin-bottom:6px"></div>
+    <div class="card" id="combo-cap" hidden>
+      <div class="row">
+        <b>Record macro combo</b>
+        <span class="pill" id="combo-preview">Waiting for keys…</span>
+        <span class="spacer"></span>
+        <button class="small" id="combo-retry" hidden>Record again</button>
+        <button class="small primary" id="combo-add" disabled>Add combo</button>
+        <button class="small" id="combo-cancel">Cancel</button>
+      </div>
+      <div class="muted" id="combo-hint">Press a combo on the HP OMEN Sequencer (e.g. P1 + P2, Ctrl + P1, Shift + 0 + 1).</div>
     </div>
     <div class="grid2" id="macros"></div>
   </section>
@@ -452,6 +465,56 @@ const ACTIONS = {combo: "key combo", text: "type text", key: "single key", delay
 let APPS = null;
 $("#ms-global").onclick = () => { macroScope = "global"; renderMacros(); };
 $("#ms-profile").onclick = () => { macroScope = "profile"; renderMacros(); };
+const TRIG_LABELS = {ctrl: "Ctrl", alt: "Alt", shift: "Shift", super: "Super", omen: "OMEN", p1: "P1", p2: "P2", p3: "P3", p4: "P4", p5: "P5"};
+function formatTrigger(pk) {
+  if (S && S.macro_triggers && S.macro_triggers[pk]) return S.macro_triggers[pk];
+  return pk.split("+").map(p => TRIG_LABELS[p] || (p.startsWith("kp") ? "Num " + p.slice(2).toUpperCase() : p.toUpperCase())).join(" + ");
+}
+let comboPoll = null, capturedTrigger = null;
+function stopComboCapture() {
+  clearInterval(comboPoll); comboPoll = null; capturedTrigger = null;
+  $("#combo-cap").hidden = true;
+  api("POST", "/api/capture/stop").catch(() => {});
+}
+async function startComboCapture() {
+  clearInterval(comboPoll); capturedTrigger = null;
+  $("#combo-cap").hidden = false;
+  $("#combo-preview").textContent = "Waiting for keys…";
+  $("#combo-hint").textContent = "Press a combo on the HP OMEN Sequencer (e.g. P1 + P2, Ctrl + P1, Shift + 0 + 1).";
+  $("#combo-retry").hidden = true;
+  $("#combo-add").disabled = true;
+  try { await api("POST", "/api/capture/start", {mode: "trigger"}); }
+  catch (e) { toast(e.message); $("#combo-cap").hidden = true; return; }
+  comboPoll = setInterval(async () => {
+    try {
+      const r = await api("GET", "/api/capture");
+      if (r.trigger && r.trigger !== capturedTrigger) {
+        capturedTrigger = r.trigger;
+        $("#combo-preview").textContent = r.label || formatTrigger(r.trigger);
+        const hasMacro = r.trigger.split("+").some(p => Object.prototype.hasOwnProperty.call(S.macro_triggers, p));
+        $("#combo-hint").textContent = hasMacro ? "Ready to add." : "Ready to add. Note: regular key combos also pass through to the active app.";
+        $("#combo-retry").hidden = false;
+        $("#combo-add").disabled = false;
+      } else if (r.error) {
+        $("#combo-hint").textContent = r.error;
+      }
+    } catch (e) {}
+  }, 150);
+}
+$("#add-combo").onclick = () => startComboCapture();
+$("#combo-retry").onclick = () => startComboCapture();
+$("#combo-cancel").onclick = () => stopComboCapture();
+$("#combo-add").onclick = () => {
+  const trig = capturedTrigger;
+  stopComboCapture();
+  if (!trig) return;
+  const isProfile = macroScope === "profile";
+  const target = isProfile ? P.macros : M;
+  const saveFn = isProfile ? save : saveMacros;
+  if (!target[trig]) { target[trig] = {mode: "once", actions: []}; saveFn(); }
+  else if (target[trig].disabled) { delete target[trig].disabled; saveFn(); }
+  renderMacros();
+};
 function actionRow(list, i, rerender, saveFn = save) {
   const a = list[i];
   const t = el("select", {on: {change: e => { list[i] = {type: e.target.value}; rerender(); saveFn(); }}});
@@ -494,7 +557,9 @@ function renderMacros() {
     ? `Overrides for "${S.config.active}". Unset keys use the defaults from All profiles.`
     : "Default macros run in every profile unless a profile overrides that key.";
   const box = $("#macros"); box.innerHTML = "";
-  for (const pk of Object.keys(S.macro_triggers)) {
+  const builtIn = Object.keys(S.macro_triggers);
+  const custom = [...new Set([...Object.keys(M || {}), ...Object.keys(P.macros || {})])].filter(k => !builtIn.includes(k)).sort();
+  for (const pk of [...builtIn, ...custom]) {
     const card = el("div", {class: "card"});
     const draw = () => {
       card.innerHTML = "";
@@ -503,15 +568,15 @@ function renderMacros() {
       const pm = P.macros[pk];
       const pmOverrides = !!(pm && (pm.disabled || (pm.actions || []).length));
       const m = target[pk];
-      const headKids = [el("b", {}, S.macro_triggers[pk])];
+      const headKids = [el("b", {}, formatTrigger(pk))];
       if (!isProfile && pmOverrides) headKids.push(el("span", {class: "pill"}, `Overridden in ${S.config.active}`));
       if (isProfile && m && !m.disabled && gmActive) headKids.push(el("span", {class: "pill"}, "Custom"));
       headKids.push(el("span", {class: "spacer"}));
       if (m && m.disabled) {
         headKids.push(el("button", {class: "small primary", on: {click: () => { delete m.disabled; if (isProfile && !(m.actions || []).length && gmActive) Object.assign(m, clone(gm)); draw(); saveFn(); }}}, "Enable"));
-        headKids.push(el("button", {class: "small", on: {click: () => { delete target[pk]; draw(); saveFn(); }}}, isProfile && gmActive ? "Use default" : "Remove"));
+        headKids.push(el("button", {class: "small", on: {click: () => { delete target[pk]; saveFn(); renderMacros(); }}}, isProfile && gmActive ? "Use default" : "Remove"));
       } else if (m) {
-        headKids.push(el("button", {class: "small", on: {click: () => { delete target[pk]; draw(); saveFn(); }}}, isProfile && gmActive ? "Use default" : "Remove"));
+        headKids.push(el("button", {class: "small", on: {click: () => { delete target[pk]; saveFn(); renderMacros(); }}}, isProfile && gmActive ? "Use default" : "Remove"));
       } else {
         if (isProfile && gmActive) {
           headKids.push(el("button", {class: "small", on: {click: () => { target[pk] = {mode: "once", actions: [], disabled: true}; draw(); saveFn(); }}}, "Disable here"));

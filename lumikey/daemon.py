@@ -32,7 +32,18 @@ from . import color as C
 from . import effects as E
 from . import layout
 from .audio import AudioSource
-from .config import CONFIG_DIR, GROUPS, Config, resolve_macro
+from .config import (
+    CONFIG_DIR,
+    GROUPS,
+    MOD_ALIASES,
+    MODIFIER_KEYS,
+    Config,
+    all_active_triggers,
+    format_trigger,
+    normalize_trigger,
+    resolve_macro,
+    trigger_parts,
+)
 from .devices import sequencer as SEQ
 from .engine import Engine
 from .inputdev import KeyReader
@@ -53,6 +64,10 @@ WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 PKEYS = SEQ.MACRO_KEYS
 KEY_LABELS = {"p1": "P1", "p2": "P2", "p3": "P3", "p4": "P4", "p5": "P5", "omen": "OMEN key"}
 MACRO_KEY_CODE = 194   # KEY_F24: what OMEN and P1-P5 all send
+MOD_GRACE_S = 0.06     # firmware drops held modifiers 0-5 ms before emitting F24
+CHORD_WINDOW_S = 0.22  # chord window for multi-macro combos (only used when one is configured)
+CHORD_ABSORB_S = 0.12  # absorb partner key's simultaneous F24 after firing a multi-macro chord
+TRIGGER_CAPTURE_CHORD_S = 0.28
 
 
 def log(msg):
@@ -72,6 +87,15 @@ class App:
         self.capture = None            # list while learning/recording
         self.capture_mode = None
         self._capture_t = 0.0
+        self._capture_trigger = None
+        self._capture_keys = set()
+        self._capture_error = None
+        self._input_lock = threading.RLock()
+        self._held_mods = set()        # raw modifier key names currently held
+        self._mod_released_at = {}     # canonical modifier -> monotonic timestamp
+        self._held_regs = set()        # regular (non-modifier) keys currently held
+        self._active_reg_triggers = set()
+        self._chord_consumed_until = 0.0
         self.recent = collections.deque(maxlen=40)
         self.last_macro_key = None
         self._macro_events = queue.Queue()
@@ -107,28 +131,149 @@ class App:
             return
         self.macros.trigger(key, macro, pressed)
 
+    def _active_mods(self, now):
+        """Canonical modifiers currently held, or released within MOD_GRACE_S (OMEN firmware quirk)."""
+        mods = {MOD_ALIASES[m] for m in self._held_mods if m in MOD_ALIASES}
+        for mod, ts in list(self._mod_released_at.items()):
+            if now - ts <= MOD_GRACE_S:
+                mods.add(mod)
+        return frozenset(mods)
+
+    def _resolve_macro_chord(self, chord_mods, chord_macros, chord_regs, active_triggers):
+        """Pick the highest-priority configured trigger for a pressed macro-key chord."""
+        candidates = []
+        if chord_regs:
+            try:
+                candidates.append(normalize_trigger(chord_mods | chord_macros | chord_regs))
+            except ValueError:
+                pass
+        if chord_mods:
+            try:
+                candidates.append(normalize_trigger(chord_mods | chord_macros))
+            except ValueError:
+                pass
+        try:
+            candidates.append(normalize_trigger(chord_macros))
+        except ValueError:
+            pass
+        for cand in candidates:
+            if cand in active_triggers:
+                return cand
+        return candidates[-1] if len(chord_macros) == 1 else None
+
     def _macro_worker(self):
-        """Handles macro-key presses in order: ask the keyboard which key it was, then act."""
+        """Handles macro-key presses in order: ask the keyboard which key(s) were pressed, then act."""
         down = None
         while True:
-            value = self._macro_events.get()
-            if value is None:
+            item = self._macro_events.get()
+            if item is None:
                 return
+            if isinstance(item, tuple):
+                value, mods, regs, ts = item
+            else:
+                value, mods, regs, ts = item, frozenset(), frozenset(), time.monotonic()
             if value == 1:
+                if ts < self._chord_consumed_until:
+                    continue
                 key = None
                 dev = self.engine.dev
                 try:
                     key = dev.read_macro_key() if dev else None
                 except (OSError, AttributeError) as e:
                     self.log(f"couldn't ask the keyboard which macro key was pressed: {e}")
-                down = key
-                self.last_macro_key = (key, time.time())
-                if key:
-                    self.engine.key_event("home" if key == "omen" else key)
-                    self._fire(key, True)
+                if not key:
+                    if self.capture_mode != "trigger":
+                        self.last_macro_key = (None, time.time())
+                    continue
+
+                if self.capture_mode == "trigger":
+                    keys = set(mods) | set(regs) | {key}
+                    deadline = time.monotonic() + TRIGGER_CAPTURE_CHORD_S
+                    poll_fn = getattr(dev, "poll_macro_key", dev.read_macro_key) if dev else None
+                    while time.monotonic() < deadline:
+                        try:
+                            ev = self._macro_events.get_nowait()
+                            if isinstance(ev, tuple) and ev[0] == 1:
+                                keys |= set(ev[1]) | set(ev[2])
+                        except queue.Empty:
+                            pass
+                        if poll_fn:
+                            try:
+                                k2 = poll_fn()
+                            except (OSError, AttributeError):
+                                k2 = None
+                            if k2 and k2 not in keys:
+                                keys.add(k2)
+                        time.sleep(0.012)
+                    try:
+                        norm = normalize_trigger(keys)
+                    except ValueError as e:
+                        with self._input_lock:
+                            self._capture_error = str(e)
+                    else:
+                        with self._input_lock:
+                            if self.capture_mode == "trigger" and self._capture_trigger is None:
+                                self._capture_trigger = norm
+                                self._capture_error = None
+                                self._capture_keys.clear()
+                    self._chord_consumed_until = time.monotonic() + CHORD_ABSORB_S
+                    continue
+
+                chord_macros = {key}
+                chord_mods = set(mods)
+                chord_regs = set(regs)
+                with self.cfg.lock:
+                    active_triggers = all_active_triggers(self.cfg.data)
+                parsed = [trigger_parts(t) for t in active_triggers]
+
+                def can_extend(cur_macros):
+                    return any(cur_macros < tmac for _, tmac, _ in parsed)
+
+                saw_release = False
+                if can_extend(chord_macros):
+                    deadline = ts + CHORD_WINDOW_S
+                    poll_fn = getattr(dev, "poll_macro_key", dev.read_macro_key) if dev else None
+                    while time.monotonic() < deadline and can_extend(chord_macros):
+                        try:
+                            ev = self._macro_events.get_nowait()
+                            if ev is None:
+                                return
+                            ev_val = ev[0] if isinstance(ev, tuple) else ev
+                            if ev_val == 1:
+                                saw_release = False
+                                if isinstance(ev, tuple):
+                                    chord_mods |= set(ev[1])
+                                    chord_regs |= set(ev[2])
+                            elif ev_val == 0:
+                                saw_release = True
+                        except queue.Empty:
+                            pass
+                        if poll_fn:
+                            try:
+                                k2 = poll_fn()
+                            except (OSError, AttributeError):
+                                k2 = None
+                            if k2 and k2 not in chord_macros:
+                                chord_macros.add(k2)
+                                if not can_extend(chord_macros):
+                                    break
+                        time.sleep(0.01)
+
+                if len(chord_macros) >= 2:
+                    self._chord_consumed_until = time.monotonic() + CHORD_ABSORB_S
+
+                trig = self._resolve_macro_chord(chord_mods, chord_macros, chord_regs, active_triggers)
+                down = None if saw_release else trig
+                self.last_macro_key = (trig or key, time.time())
+                for mk in chord_macros:
+                    self.engine.key_event("home" if mk == "omen" else mk)
+                if trig:
+                    self._fire(trig, True)
+                    if saw_release:
+                        self._fire(trig, False)
             elif down:
-                key, down = down, None
-                self._fire(key, False)
+                trig, down = down, None
+                self._fire(trig, False)
 
     def _on_key(self, code, value, node):
         now = time.monotonic()
@@ -143,12 +288,77 @@ class App:
                         self.capture.append({"type": "delay", "ms": gap})
                     self.capture.append({"type": "key", "key": key, "state": "press" if value else "release"})
         if is_macro:
-            if value in (0, 1):
-                self._macro_events.put(value)
+            if value == 1:
+                with self._input_lock:
+                    mods = self._active_mods(now)
+                    regs = frozenset(self._held_regs)
+                self._macro_events.put((1, mods, regs, now))
+            elif value == 0:
+                self._macro_events.put((0, frozenset(), frozenset(), now))
             return
         name = layout.EVDEV_TO_NAME.get(code)
         if value == 1 and name:
             self.engine.key_event(name)
+        if value not in (0, 1) or not name:
+            return
+        fire_press = None
+        fire_releases = []
+        with self._input_lock:
+            mod = MOD_ALIASES.get(name)
+            if mod:
+                if value == 1:
+                    self._held_mods.add(name)
+                else:
+                    self._held_mods.discard(name)
+                    if not any(MOD_ALIASES.get(m) == mod for m in self._held_mods):
+                        self._mod_released_at[mod] = now
+            else:
+                if value == 1:
+                    self._held_regs.add(name)
+                else:
+                    self._held_regs.discard(name)
+
+            if self.capture_mode == "trigger":
+                if self._capture_trigger is None:
+                    if value == 1:
+                        self._capture_keys.add(mod or name)
+                        self._capture_error = None
+                    elif not self._held_mods and not self._held_regs:
+                        if any(k not in MODIFIER_KEYS for k in self._capture_keys):
+                            try:
+                                self._capture_trigger = normalize_trigger(self._capture_keys)
+                                self._capture_error = None
+                            except ValueError:
+                                self._capture_error = (
+                                    "Hold a modifier (Ctrl, Shift, Alt, Super) with a key, "
+                                    "or combine macro keys like P1 + P2."
+                                )
+                        self._capture_keys.clear()
+                return
+
+            cur_mods = {MOD_ALIASES[m] for m in self._held_mods if m in MOD_ALIASES}
+            if value == 1 and cur_mods and self._held_regs:
+                try:
+                    cand = normalize_trigger(cur_mods | self._held_regs)
+                except ValueError:
+                    cand = None
+                if cand and cand not in self._active_reg_triggers:
+                    with self.cfg.lock:
+                        has_macro = resolve_macro(self.cfg.data, cand) is not None
+                    if has_macro:
+                        self._active_reg_triggers.add(cand)
+                        fire_press = cand
+            elif value == 0 and self._active_reg_triggers:
+                for t in list(self._active_reg_triggers):
+                    t_mods, _, t_regs = trigger_parts(t)
+                    if not (t_mods <= cur_mods and t_regs <= self._held_regs):
+                        self._active_reg_triggers.discard(t)
+                        fire_releases.append(t)
+        if fire_press:
+            self.last_macro_key = (fire_press, time.time())
+            self._fire(fire_press, True)
+        for t in fire_releases:
+            self._fire(t, False)
 
     def open_ui(self):
         from . import gui
@@ -253,26 +463,46 @@ class App:
                          "directions": list(SEQ.WAVE_DIRECTIONS), "sizes": list(SEQ.RIPPLE_SIZES)},
             "keys": {k: layout.GEOMETRY[k] for k in SEQ.KEYS},
             "groups": GROUPS,
-            "capture": {"mode": self.capture_mode, "events": list(self.capture or [])},
+            "capture": self.capture_status(),
             "macro_triggers": {k: KEY_LABELS[k] for k in PKEYS},
             "last_macro_key": {"key": self.last_macro_key[0],
-                               "label": KEY_LABELS.get(self.last_macro_key[0], "Not recognised"),
+                               "label": format_trigger(self.last_macro_key[0]) if self.last_macro_key[0] else "Not recognised",
                                "ago": round(time.time() - self.last_macro_key[1], 1)} if self.last_macro_key else None,
         }
 
-    # ---- capture (learn P keys / record macros) -------------------------------
+    # ---- capture (record macros / record trigger combos) ----------------------
+    def capture_status(self):
+        with self._input_lock:
+            trig = self._capture_trigger
+            return {
+                "mode": self.capture_mode,
+                "events": list(self.capture or []),
+                "trigger": trig,
+                "label": format_trigger(trig) if trig else None,
+                "error": self._capture_error,
+            }
+
     def capture_start(self, mode):
-        if mode != "record":
-            raise ValueError("mode must be record")
-        self.capture_mode = mode
-        self._capture_t = time.monotonic()
-        self.capture = []
+        if mode not in ("record", "trigger"):
+            raise ValueError("mode must be record or trigger")
+        with self._input_lock:
+            self.capture_mode = mode
+            self._capture_t = time.monotonic()
+            self.capture = []
+            self._capture_trigger = None
+            self._capture_keys = set()
+            self._capture_error = None
 
     def capture_stop(self):
-        events = list(self.capture or [])
-        self.capture = None
-        self.capture_mode = None
-        return events
+        with self._input_lock:
+            events = list(self.capture or [])
+            trig = self._capture_trigger
+            self.capture = None
+            self.capture_mode = None
+            self._capture_trigger = None
+            self._capture_keys = set()
+            self._capture_error = None
+        return {"events": events, "trigger": trig, "label": format_trigger(trig) if trig else None}
 
     # ---- lifecycle -----------------------------------------------------------
     def _bind_server(self):
@@ -340,8 +570,12 @@ def validate_macros(macros):
     if not isinstance(macros, dict):
         raise ValueError("macros must be an object")
     for k, m in macros.items():
-        if k not in PKEYS:
-            raise ValueError(f"macros can be set on {', '.join(PKEYS)}")
+        try:
+            norm = normalize_trigger(k)
+        except ValueError as e:
+            raise ValueError(f"invalid macro trigger {k!r}: {e}")
+        if norm != k:
+            raise ValueError(f"macro trigger {k!r} should be normalized as {norm!r}")
         if not isinstance(m, dict):
             raise ValueError(f"macro for {k!r} must be an object")
         if m.get("mode", "once") not in ("once", "while_held", "toggle"):
@@ -441,6 +675,8 @@ def make_handler(app):
                     return self._send(200, {"macros": app.cfg.snapshot().get("macros", {})})
                 if path == "/api/gnome-focus":
                     return self._send(200, gnome_helper_status())
+                if path == "/api/capture":
+                    return self._send(200, app.capture_status())
                 if path == "/api/apps":
                     from .macros import installed_apps
                     return self._send(200, {"apps": [{"id": i, "name": n} for i, n in installed_apps()]})
@@ -494,7 +730,7 @@ def make_handler(app):
                 elif path == "/api/capture/start":
                     app.capture_start(body.get("mode", "learn"))
                 elif path == "/api/capture/stop":
-                    return self._send(200, {"events": app.capture_stop()})
+                    return self._send(200, app.capture_stop())
                 elif path == "/api/macro/test":
                     validate_profile({"macros": {"p1": body}})
                     acts = body.get("actions", [])
