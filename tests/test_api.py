@@ -291,6 +291,17 @@ class Api(unittest.TestCase):
             self.assertEqual(stopped["trigger"], "shift+0+1")
             run.assert_not_called()
 
+            # 5. Releasing F24 during chord window still stops a while_held macro
+            self.assertEqual(self.req("PUT", "/api/macros", {
+                "p1": {"mode": "while_held", "repeat_delay_ms": 20, "actions": [{"type": "combo", "keys": "x"}]},
+                "p1+p2": {"mode": "once", "actions": [{"type": "combo", "keys": "b"}]},
+            })[0], 200)
+            self.kb.key_queue = ["p1", None]
+            self.app._on_key(194, 1, "/dev/input/event11")
+            self.app._on_key(194, 0, "/dev/input/event11")
+            time.sleep(0.32)
+            self.assertNotIn("p1", self.app.macros._running)
+
         self.kb.key_queue = None
         self.assertEqual(self.req("PUT", "/api/macros", {})[0], 200)
 

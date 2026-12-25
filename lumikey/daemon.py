@@ -229,15 +229,23 @@ class App:
                 def can_extend(cur_macros):
                     return any(cur_macros < tmac for _, tmac, _ in parsed)
 
+                saw_release = False
                 if can_extend(chord_macros):
                     deadline = ts + CHORD_WINDOW_S
                     poll_fn = getattr(dev, "poll_macro_key", dev.read_macro_key) if dev else None
                     while time.monotonic() < deadline and can_extend(chord_macros):
                         try:
                             ev = self._macro_events.get_nowait()
-                            if isinstance(ev, tuple) and ev[0] == 1:
-                                chord_mods |= set(ev[1])
-                                chord_regs |= set(ev[2])
+                            if ev is None:
+                                return
+                            ev_val = ev[0] if isinstance(ev, tuple) else ev
+                            if ev_val == 1:
+                                saw_release = False
+                                if isinstance(ev, tuple):
+                                    chord_mods |= set(ev[1])
+                                    chord_regs |= set(ev[2])
+                            elif ev_val == 0:
+                                saw_release = True
                         except queue.Empty:
                             pass
                         if poll_fn:
@@ -255,12 +263,14 @@ class App:
                     self._chord_consumed_until = time.monotonic() + CHORD_ABSORB_S
 
                 trig = self._resolve_macro_chord(chord_mods, chord_macros, chord_regs, active_triggers)
-                down = trig
+                down = None if saw_release else trig
                 self.last_macro_key = (trig or key, time.time())
                 for mk in chord_macros:
                     self.engine.key_event("home" if mk == "omen" else mk)
                 if trig:
                     self._fire(trig, True)
+                    if saw_release:
+                        self._fire(trig, False)
             elif down:
                 trig, down = down, None
                 self._fire(trig, False)
