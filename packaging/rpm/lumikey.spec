@@ -1,6 +1,6 @@
 # RPM package for Fedora and openSUSE. Build from a source tarball:
-#   rpmbuild -bb --define "lk_version 0.5.1" packaging/rpm/lumikey.spec
-%global lk_ver %{?lk_version}%{!?lk_version:0.5.1}
+#   rpmbuild -bb --define "lk_version 0.5.2" packaging/rpm/lumikey.spec
+%global lk_ver %{?lk_version}%{!?lk_version:0.5.2}
 
 Name:           lumikey
 Version:        %{lk_ver}
@@ -108,6 +108,10 @@ command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules >/dev/null 
 %{_mandir}/man1/lumikey.1*
 
 %changelog
+* Fri Dec 25 2026 Sparsh Raj <sparsh.raj30@gmail.com> - 0.5.2-1
+- Add global default macros with per-profile overrides and fix empty-actions OMEN fallback
+- Raise, focus and optionally maximize app windows on Open app macros (with optional GNOME Wayland helper)
+
 * Wed Dec 23 2026 Sparsh Raj <sparsh.raj30@gmail.com> - 0.5.1-1
 - Fix screen sync on GNOME/Wayland by keeping the portal D-Bus session alive
 - Improve cross-OS portability, multi-user safety and browser panel token handling

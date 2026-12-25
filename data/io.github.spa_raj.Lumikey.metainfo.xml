@@ -30,6 +30,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.2" date="2026-12-25">
+      <description><p>Macros now have global defaults that work across every profile, with optional per-profile overrides and disables. Open app macros can now raise, focus and optionally maximize already-running windows (with a bundled GNOME Wayland helper extension plus Hyprland, Sway and X11 support), and empty macro entries no longer block OMEN key fallback.</p></description>
+    </release>
     <release version="0.5.1" date="2026-12-23">
       <description><p>Screen sync now works on GNOME/Wayland (keeps the ScreenCast portal D-Bus connection alive across capture and closes it cleanly on stop). Also includes multi-user port fallback, safer browser panel token handling, localhost proxy bypass, and better cross-OS macro launcher support.</p></description>
     </release>
