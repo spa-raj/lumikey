@@ -543,18 +543,15 @@ def _try_wmctrl_focus(desktop_id, wm_class, maximize, env):
             wids.append(wid)
     if not wids:
         return False
-    for wid in wids:
-        if _x11_is_focused_maximized(wid, env):
-            try:
-                if shutil.which("xdotool"):
+    if shutil.which("xdotool"):
+        for wid in wids:
+            if _x11_is_focused_maximized(wid, env):
+                try:
                     subprocess.run(["xdotool", "windowminimize", wid],
                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                else:
-                    subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,hidden"],
-                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                return True
-            except (OSError, subprocess.SubprocessError):
-                return False
+                    return True
+                except (OSError, subprocess.SubprocessError):
+                    return False
     wid = wids[0]
     try:
         subprocess.run(["wmctrl", "-i", "-a", wid],
