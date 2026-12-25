@@ -12,6 +12,7 @@ responses or process arguments).
 """
 
 import collections
+import copy
 import errno
 import json
 import os
@@ -31,7 +32,7 @@ from . import color as C
 from . import effects as E
 from . import layout
 from .audio import AudioSource
-from .config import CONFIG_DIR, GROUPS, Config
+from .config import CONFIG_DIR, GROUPS, Config, resolve_macro
 from .devices import sequencer as SEQ
 from .engine import Engine
 from .inputdev import KeyReader
@@ -86,12 +87,16 @@ class App:
         return code == want and (not node_name or node_name == _node_name(node))
 
     def _fire(self, key, pressed):
-        macro = self.cfg.active_profile.get("macros", {}).get(key)
-        if macro and macro.get("disabled"):
-            macro = None
+        with self.cfg.lock:
+            macro = resolve_macro(self.cfg.data, key)
+            if macro is not None:
+                macro = copy.deepcopy(macro)
+            open_omen = self.cfg.data.get("omen_key_opens_app", True)
         if not macro:
-            if key == "omen" and pressed and self.cfg.data.get("omen_key_opens_app", True):
+            if key == "omen" and pressed and open_omen:
                 self.open_ui()
+            elif not pressed:
+                self.macros.stop_held(key)
             return
         self.macros.trigger(key, macro, pressed)
 
@@ -166,6 +171,14 @@ class App:
             self.cfg.data["brightness"] = max(0, min(100, int(value)))
             self.cfg.save()
         self.engine.dirty.set()
+
+    def put_macros(self, macros):
+        if not isinstance(macros, dict):
+            raise ValueError("macros must be an object")
+        validate_macros(macros)
+        with self.cfg.lock:
+            self.cfg.data["macros"] = macros
+            self.cfg.save()
 
     def put_profile(self, name, prof):
         validate_profile(prof)
@@ -312,6 +325,28 @@ def _uinput_name(code):
     return _CODE_TO_UINPUT.get(code)
 
 
+def validate_macros(macros):
+    if macros is None:
+        return
+    if not isinstance(macros, dict):
+        raise ValueError("macros must be an object")
+    for k, m in macros.items():
+        if k not in PKEYS:
+            raise ValueError(f"macros can be set on {', '.join(PKEYS)}")
+        if not isinstance(m, dict):
+            raise ValueError(f"macro for {k!r} must be an object")
+        if m.get("mode", "once") not in ("once", "while_held", "toggle"):
+            raise ValueError("macro mode must be once, while_held or toggle")
+        actions = m.get("actions", [])
+        if not isinstance(actions, list):
+            raise ValueError("macro actions must be a list")
+        for a in actions:
+            if not isinstance(a, dict) or a.get("type") not in (
+                    "combo", "text", "key", "delay", "command", "app", "profile", "brightness"):
+                bad = a.get("type") if isinstance(a, dict) else a
+                raise ValueError(f"unknown macro action {bad!r}")
+
+
 def validate_profile(p):
     if not isinstance(p, dict):
         raise ValueError("profile must be an object")
@@ -327,14 +362,7 @@ def validate_profile(p):
         if layer.get("effect") not in E.REGISTRY:
             raise ValueError(f"unknown effect {layer.get('effect')!r}")
         E.create(layer["effect"], [], layer.get("params") or {})
-    for k, m in (p.get("macros") or {}).items():
-        if k not in PKEYS:
-            raise ValueError(f"macros can be set on {', '.join(PKEYS)}")
-        if m.get("mode", "once") not in ("once", "while_held", "toggle"):
-            raise ValueError("macro mode must be once, while_held or toggle")
-        for a in m.get("actions", []):
-            if a.get("type") not in ("combo", "text", "key", "delay", "command", "app", "profile", "brightness"):
-                raise ValueError(f"unknown macro action {a.get('type')!r}")
+    validate_macros(p.get("macros"))
 
 
 def make_handler(app):
@@ -398,6 +426,8 @@ def make_handler(app):
             try:
                 if path == "/api/state":
                     return self._send(200, app.state())
+                if path == "/api/macros":
+                    return self._send(200, {"macros": app.cfg.snapshot().get("macros", {})})
                 if path == "/api/apps":
                     from .macros import installed_apps
                     return self._send(200, {"apps": [{"id": i, "name": n} for i, n in installed_apps()]})
@@ -438,7 +468,11 @@ def make_handler(app):
                     elif m.group(2):
                         app.rename_profile(name, body.get("to", ""))
                     return self._send(200, {"ok": True})
-                if path == "/api/active":
+                if path == "/api/macros":
+                    if method != "PUT":
+                        return self._send(405, {"error": "method not allowed"})
+                    app.put_macros(body)
+                elif path == "/api/active":
                     app.set_active(body["name"])
                 elif path == "/api/brightness":
                     app.set_brightness(body["value"])

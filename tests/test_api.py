@@ -161,6 +161,60 @@ class Api(unittest.TestCase):
             run.assert_not_called()
         self.assertEqual(json.loads(self.req("GET", "/api/state")[1])["last_macro_key"]["label"], "Not recognised")
 
+    def test_global_macros_overrides_and_empty_omen_fallback(self):
+        global_m = {
+            "p1": {"mode": "once", "actions": [{"type": "combo", "keys": "ctrl+a"}]},
+            "p2": {"mode": "once", "actions": [{"type": "combo", "keys": "ctrl+b"}]},
+        }
+        self.assertEqual(self.req("PUT", "/api/macros", global_m)[0], 200)
+        self.assertEqual(json.loads(self.req("GET", "/api/macros")[1])["macros"], global_m)
+        self.assertEqual(self.req("PUT", "/api/macros", {"q": {"actions": []}})[0], 400)
+        self.assertEqual(self.req("POST", "/api/macros", {})[0], 405)
+
+        prof_a = {"mode": "layers", "layers": [], "macros": {
+            "p2": {"mode": "once", "actions": [], "disabled": True},
+            "omen": {"mode": "once", "actions": []},
+        }}
+        prof_b = {"mode": "layers", "layers": [], "macros": {}}
+        self.assertEqual(self.req("PUT", "/api/profiles/MacroA", prof_a)[0], 200)
+        self.assertEqual(self.req("PUT", "/api/profiles/MacroB", prof_b)[0], 200)
+        self.assertEqual(self.req("POST", "/api/active", {"name": "MacroA"})[0], 200)
+
+        with mock.patch.object(self.app.macros, "run_action") as run, \
+                mock.patch.object(self.app, "open_ui") as open_ui:
+            # p1 inherits global macro in MacroA
+            self.kb.next_key = "p1"
+            self.app._on_key(194, 1, "/dev/input/event99")
+            self.app._on_key(194, 0, "/dev/input/event99")
+            time.sleep(0.2)
+            run.assert_called_with({"type": "combo", "keys": "ctrl+a"})
+
+            # p2 is explicitly disabled in MacroA -> suppresses global
+            run.reset_mock()
+            self.kb.next_key = "p2"
+            self.app._on_key(194, 1, "/dev/input/event99")
+            self.app._on_key(194, 0, "/dev/input/event99")
+            time.sleep(0.2)
+            run.assert_not_called()
+
+            # omen has empty actions: [] in MacroA -> falls back to open_ui
+            self.kb.next_key = "omen"
+            self.app._on_key(194, 1, "/dev/input/event99")
+            self.app._on_key(194, 0, "/dev/input/event99")
+            time.sleep(0.2)
+            open_ui.assert_called_once()
+
+            # Switch to MacroB -> both p1 and p2 inherit global defaults
+            self.assertEqual(self.req("POST", "/api/active", {"name": "MacroB"})[0], 200)
+            self.kb.next_key = "p2"
+            self.app._on_key(194, 1, "/dev/input/event99")
+            self.app._on_key(194, 0, "/dev/input/event99")
+            time.sleep(0.2)
+            run.assert_called_with({"type": "combo", "keys": "ctrl+b"})
+
+        # Clean up global macros so other tests stay isolated
+        self.assertEqual(self.req("PUT", "/api/macros", {})[0], 200)
+
 
 if __name__ == "__main__":
     unittest.main()

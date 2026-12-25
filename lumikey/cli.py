@@ -13,7 +13,7 @@ import urllib.request
 
 from . import __version__
 from . import color as C
-from .config import CONFIG_DIR, GROUPS, expand
+from .config import CONFIG_DIR, GROUPS, expand, resolve_macro
 from .devices import sequencer as SEQ
 
 QUICK = "Quick"
@@ -142,8 +142,7 @@ def cmd_status(a, api):
     print(f"service: running (v{st['version']}) on http://127.0.0.1:{api.port}/")
     print(f"keyboard: {'connected ' + d['path'] if d['connected'] else 'not connected: ' + str(d['error'])}")
     print(f"profile: {st['config']['active']}   brightness: {st['config']['brightness']}%")
-    macros = st["config"]["profiles"][st["config"]["active"]].get("macros", {})
-    on = [st["macro_triggers"][k] for k, m in macros.items() if k in st["macro_triggers"] and not m.get("disabled")]
+    on = [st["macro_triggers"][k] for k in st["macro_triggers"] if resolve_macro(st["config"], k)]
     print(f"macros: {', '.join(on) or 'none'}")
     if st.get("last_macro_key"):
         print(f"last macro key: {st['last_macro_key']['label']} ({st['last_macro_key']['ago']} s ago)")

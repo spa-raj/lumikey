@@ -90,6 +90,7 @@ DEFAULT = {
     "fps": 30,
     "macro_key": {"code": 194, "node_name": None},   # F24: OMEN and P1-P5 all send it
     "omen_key_opens_app": True,
+    "macros": {},
     "profiles": default_profiles(),
 }
 
@@ -102,6 +103,8 @@ _GESTURE_TO_KEY = {"press": "p1", "double": "p2", "hold": "p3",
 
 def _migrate(data):
     """Move 0.3.0's gesture macros back onto the keys they came from."""
+    if not isinstance(data.get("macros"), dict):
+        data["macros"] = {}
     for prof in data.get("profiles", {}).values():
         macros = prof.get("macros") or {}
         if all(k in MACRO_KEYS for k in macros):
@@ -124,6 +127,29 @@ def _migrate(data):
         prof["macros"] = new
     for old in ("pkey_codes", "grab_nodes"):
         data.pop(old, None)
+
+
+def resolve_macro(data, key, profile_name=None):
+    """Return the active macro for `key`, checking the profile override before global defaults.
+
+    A profile entry with ``disabled: True`` suppresses any global default for that key.
+    An entry with no actions (``actions: []``) does not block fallback to the global default
+    or (for ``omen``) the ``omen_key_opens_app`` behaviour.
+    """
+    if not isinstance(data, dict):
+        return None
+    name = data.get("active") if profile_name is None else profile_name
+    prof = (data.get("profiles") or {}).get(name) or {}
+    pm = (prof.get("macros") or {}).get(key)
+    if isinstance(pm, dict):
+        if pm.get("disabled"):
+            return None
+        if pm.get("actions"):
+            return pm
+    gm = (data.get("macros") or {}).get(key)
+    if isinstance(gm, dict) and not gm.get("disabled") and gm.get("actions"):
+        return gm
+    return None
 
 
 class Config:
