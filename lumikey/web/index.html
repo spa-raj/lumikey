@@ -468,7 +468,10 @@ function actionRow(list, i, rerender, saveFn = save) {
     s.append(el("option", {value: ""}, "Choose an app…"));
     for (const ap of (APPS || [])) s.append(el("option", {value: ap.id, selected: a.app === ap.id}, ap.name));
     if (a.app && !(APPS || []).some(ap => ap.id === a.app)) s.append(el("option", {value: a.app, selected: true}, a.app));
-    f = s;
+    f = el("span", {class: "colors", style: "flex:1"},
+      s,
+      el("label", {class: "muted", style: "min-width:0;white-space:nowrap"},
+        el("input", {type: "checkbox", checked: !!a.maximize, on: {change: e => { a.maximize = e.target.checked; saveFn(); }}}), " maximize"));
   }
   else if (a.type === "command") {
     f = el("span", {class: "colors", style: "flex:1"},

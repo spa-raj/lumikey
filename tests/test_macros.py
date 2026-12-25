@@ -157,6 +157,72 @@ class Launch(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             macros.open_app("not-installed.desktop")
 
+    def test_open_app_uses_gnome_focus_helper_with_maximize(self):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "applications"))
+        path = os.path.join(d, "applications", "spotify_spotify.desktop")
+        with open(path, "w") as f:
+            f.write("[Desktop Entry]\nType=Application\nName=Spotify\nStartupWMClass=spotify\nExec=spotify\n")
+        fake_res = mock.Mock(returncode=0, stdout="(true,)\n")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_DATA_DIRS": d, "WAYLAND_DISPLAY": "wayland-0"}), \
+                mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/" + p if p in ("gdbus", "gio") else None), \
+                mock.patch.object(macros.subprocess, "run", return_value=fake_res) as run_mock:
+            macros.open_app("spotify_spotify.desktop", maximize=True)
+        self.assertEqual(self.calls, [])
+        args = run_mock.call_args[0][0]
+        self.assertEqual(args[-4:], ["io.github.spa_raj.Lumikey.WindowHelper.OpenOrFocus",
+                                     "spotify_spotify.desktop", "spotify", "true"])
+
+    def test_open_app_falls_back_when_gnome_helper_returns_false(self):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "applications"))
+        path = os.path.join(d, "applications", "demo.desktop")
+        with open(path, "w") as f:
+            f.write("[Desktop Entry]\nType=Application\nName=Demo\nExec=true\n")
+        fake_res = mock.Mock(returncode=0, stdout="(false,)\n")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_DATA_DIRS": d, "WAYLAND_DISPLAY": "wayland-0"}), \
+                mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/" + p if p in ("gdbus", "gio") else None), \
+                mock.patch.object(macros.subprocess, "run", return_value=fake_res):
+            macros.open_app("demo.desktop", maximize=True)
+        self.assertEqual(self.calls[-1], ["gio", "launch", path])
+
+    def test_wmctrl_focus_and_maximize_on_x11(self):
+        run_calls = []
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/wmctrl" if p == "wmctrl" else None), \
+                mock.patch.object(macros.subprocess, "check_output",
+                                  return_value="0x02a00003  0 spotify.Spotify  host Spotify\n"), \
+                mock.patch.object(macros.subprocess, "run", side_effect=lambda argv, **kw: run_calls.append(argv)):
+            ok = macros.focus_app("spotify_spotify.desktop", wm_class="spotify", maximize=True,
+                                  env={"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"})
+        self.assertTrue(ok)
+        self.assertEqual(run_calls, [
+            ["wmctrl", "-i", "-a", "0x02a00003"],
+            ["wmctrl", "-i", "-r", "0x02a00003", "-b", "add,maximized_vert,maximized_horz"],
+        ])
+
+    def test_wmctrl_skipped_on_wayland(self):
+        with mock.patch.object(macros.shutil, "which", side_effect=lambda p: "/usr/bin/wmctrl" if p == "wmctrl" else None), \
+                mock.patch.object(macros.subprocess, "check_output") as check_mock:
+            ok = macros.focus_app("spotify_spotify.desktop", wm_class="spotify", maximize=True,
+                                  env={"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0", "XDG_SESSION_TYPE": "wayland"})
+        self.assertFalse(ok)
+        check_mock.assert_not_called()
+
+    def test_install_and_uninstall_gnome_helper(self):
+        d = tempfile.mkdtemp()
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": d, "XDG_CURRENT_DESKTOP": "ubuntu:GNOME",
+                                          "WAYLAND_DISPLAY": "wayland-0"}), \
+                mock.patch.object(macros.shutil, "which", return_value=None):
+            st = macros.install_gnome_helper(enable=False)
+            self.assertTrue(st["installed"])
+            self.assertTrue(st["gnome"])
+            self.assertFalse(st["active"])
+            self.assertTrue(st["needs_relogin"])
+            self.assertTrue(os.path.isfile(os.path.join(d, "gnome-shell", "extensions",
+                                                        macros.GNOME_EXT_UUID, "extension.js")))
+            st2 = macros.uninstall_gnome_helper()
+            self.assertFalse(st2["installed"])
+
 
 if __name__ == "__main__":
     unittest.main()

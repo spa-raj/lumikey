@@ -1135,7 +1135,7 @@ class Window(Adw.ApplicationWindow):
         desc = {"combo": first.get("keys"), "text": f"types “{first.get('text', '')[:24]}”",
                 "key": first.get("key"), "delay": f"waits {first.get('ms')} ms",
                 "command": ("runs in terminal: " if first.get("terminal") else "runs ") + (first.get("cmd") or "…"),
-                "app": f"opens {self._app_name(first.get('app'))}",
+                "app": f"opens {self._app_name(first.get('app'))}" + (" (maximized)" if first.get("maximize") else ""),
                 "profile": f"switches to {first.get('name')}",
                 "brightness": f"brightness {first.get('value')}"}.get(first.get("type"), "")
         more = f" + {len(acts) - 1} more" if len(acts) > 1 else ""
@@ -1268,7 +1268,7 @@ class Window(Adw.ApplicationWindow):
         return {"combo": {"type": "combo", "keys": "ctrl+c"}, "text": {"type": "text", "text": ""},
                 "key": {"type": "key", "key": "enter", "state": "tap"}, "delay": {"type": "delay", "ms": 100},
                 "command": {"type": "command", "cmd": "", "terminal": False},
-                "app": {"type": "app", "app": ""},
+                "app": {"type": "app", "app": "", "maximize": False},
                 "profile": {"type": "profile", "name": self.S["config"]["active"]},
                 "brightness": {"type": "brightness", "value": "+10"}}[kind]
 
@@ -1332,7 +1332,7 @@ class Window(Adw.ApplicationWindow):
             dd.set_enable_search(True)
             dd.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
             dd.set_valign(Gtk.Align.CENTER)
-            dd.set_size_request(260, -1)
+            dd.set_size_request(240, -1)
             if a.get("app") in ids:
                 dd.set_selected(ids.index(a["app"]))
 
@@ -1342,6 +1342,10 @@ class Window(Adw.ApplicationWindow):
                     save_fn()
             dd.connect("notify::selected", pick)
             row.add_suffix(dd)
+            mx = Gtk.CheckButton(label="Maximize", active=bool(a.get("maximize")), valign=Gtk.Align.CENTER,
+                                 tooltip_text="Bring the app window up maximized")
+            mx.connect("toggled", lambda c: (a.__setitem__("maximize", c.get_active()), save_fn()))
+            row.add_suffix(mx)
         elif t == "profile":
             names = list(self.S["config"]["profiles"])
             dd = Gtk.DropDown.new_from_strings(names)
@@ -1400,9 +1404,61 @@ class Window(Adw.ApplicationWindow):
             "POST", "/api/settings", {"fps": int(r.get_value())}, fail=self.toast))
         g2.add(fps)
 
+        self._gnome_focus_row = Adw.ActionRow(
+            title="Raise & maximize apps on GNOME",
+            subtitle="Checking…",
+            visible=False,
+        )
+        self._gnome_focus_btn = Gtk.Button(label="Install", valign=Gtk.Align.CENTER)
+        self._gnome_focus_btn.connect("clicked", self._toggle_gnome_focus)
+        self._gnome_focus_row.add_suffix(self._gnome_focus_btn)
+        g2.add(self._gnome_focus_row)
+        self._refresh_gnome_focus()
+
         self.status_group = self._add_group(page, Adw.PreferencesGroup(title="Status"))
         self._status_rows = []
         self._fill_settings_status()
+
+    def _refresh_gnome_focus(self):
+        def done(st):
+            row = getattr(self, "_gnome_focus_row", None)
+            btn = getattr(self, "_gnome_focus_btn", None)
+            if not row or not btn:
+                return
+            self._gnome_focus_state = st
+            row.set_visible(bool(st.get("gnome")))
+            if not st.get("gnome"):
+                return
+            if st.get("active"):
+                row.set_subtitle("Active — app macros raise, focus and maximize windows directly.")
+                btn.set_label("Remove")
+                btn.remove_css_class("suggested-action")
+            elif st.get("installed"):
+                row.set_subtitle("Installed — log out and back in so GNOME Shell activates it.")
+                btn.set_label("Remove")
+                btn.remove_css_class("suggested-action")
+            else:
+                row.set_subtitle("Install the small GNOME Shell helper so app macros raise and maximize windows on Wayland.")
+                btn.set_label("Install")
+                btn.add_css_class("suggested-action")
+        self.api.call("GET", "/api/gnome-focus", done=done, fail=lambda *_: None)
+
+    def _toggle_gnome_focus(self, *_):
+        st = getattr(self, "_gnome_focus_state", None) or {}
+        action = "uninstall" if st.get("installed") else "install"
+
+        def done(new_st):
+            self._refresh_gnome_focus()
+            if action == "install":
+                if new_st.get("active"):
+                    self.toast("GNOME window focus helper installed and active")
+                elif new_st.get("needs_relogin"):
+                    self.toast("Installed. Log out and back in to activate on GNOME Wayland.")
+                else:
+                    self.toast("GNOME window focus helper installed")
+            else:
+                self.toast("GNOME window focus helper removed")
+        self.api.call("POST", "/api/gnome-focus", {"action": action}, done=done, fail=self.toast)
 
     def _fill_settings_status(self):
         g = getattr(self, "status_group", None)
