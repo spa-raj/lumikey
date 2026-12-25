@@ -31,7 +31,7 @@ class MacroPlayer:
         self.app = app
         self.vk = None
         self.error = None
-        self._running = {}   # trigger -> threading.Event (stop flag)
+        self._running = {}   # trigger -> (threading.Event stop flag, start mode)
 
     def _kb(self):
         if self.vk is None:
@@ -47,15 +47,20 @@ class MacroPlayer:
         mode = macro.get("mode", "once")
         if pressed:
             if mode == "toggle" and name in self._running:
-                self._running.pop(name).set()
+                self._running.pop(name)[0].set()
                 return
             if name in self._running:
                 return
             stop = threading.Event()
-            self._running[name] = stop
+            self._running[name] = (stop, mode)
             threading.Thread(target=self._play, args=(name, macro, stop), daemon=True).start()
-        elif mode == "while_held" and name in self._running:
-            self._running.pop(name).set()
+        else:
+            self.stop_held(name)
+
+    def stop_held(self, name):
+        entry = self._running.get(name)
+        if entry and entry[1] == "while_held":
+            self._running.pop(name)[0].set()
 
     def _play(self, name, macro, stop):
         mode = macro.get("mode", "once")
@@ -71,7 +76,8 @@ class MacroPlayer:
         except Exception as e:
             self.app.log(f"macro {name} failed: {e}")
         finally:
-            if self._running.get(name) is stop:
+            entry = self._running.get(name)
+            if entry and entry[0] is stop:
                 self._running.pop(name, None)
 
     def run_action(self, a):
@@ -104,7 +110,7 @@ class MacroPlayer:
             raise ValueError(f"unknown macro action {t!r}")
 
     def close(self):
-        for ev in self._running.values():
+        for ev, _ in self._running.values():
             ev.set()
         if self.vk:
             self.vk.close()

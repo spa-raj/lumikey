@@ -66,6 +66,20 @@ class MacroResolution(unittest.TestCase):
         self.assertIsNone(resolve_macro(cfg, "p2", "A"))
         self.assertIsNone(resolve_macro(cfg, "omen", "A"))
 
+    def test_stop_held_preserves_toggle_and_once_macros(self):
+        import threading
+        player = macros.MacroPlayer(mock.Mock(log=lambda *_: None))
+        ev_toggle = threading.Event()
+        ev_held = threading.Event()
+        player._running["p1"] = (ev_toggle, "toggle")
+        player._running["p2"] = (ev_held, "while_held")
+        player.stop_held("p1")
+        player.stop_held("p2")
+        self.assertFalse(ev_toggle.is_set())
+        self.assertIn("p1", player._running)
+        self.assertTrue(ev_held.is_set())
+        self.assertNotIn("p2", player._running)
+
 
 class Launch(unittest.TestCase):
     def setUp(self):

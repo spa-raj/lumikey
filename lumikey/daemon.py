@@ -96,7 +96,7 @@ class App:
             if key == "omen" and pressed and open_omen:
                 self.open_ui()
             elif not pressed:
-                self.macros.trigger(key, {"mode": "while_held"}, False)
+                self.macros.stop_held(key)
             return
         self.macros.trigger(key, macro, pressed)
 
